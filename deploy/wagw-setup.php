@@ -195,9 +195,12 @@ function wagw_self_test($url)
         curl_setopt_array($ch, array(CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => 10, CURLOPT_USERAGENT => 'wagw-setup'));
         curl_exec($ch);
         $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $type = (string) curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
         $err = curl_error($ch);
         curl_close($ch);
-        $out[] = array($code === 200, $path, $what, $code ? "HTTP $code" : $err);
+        // A stylesheet must really be CSS: an HTML page with 200 means the app answered in its place.
+        $ok = $code === 200 && (substr($path, -4) !== '.css' || stripos($type, 'css') !== false);
+        $out[] = array($ok, $path, $what, $code ? "HTTP $code" . ($type !== '' ? " ($type)" : '') : $err);
     }
     return $out;
 }
@@ -397,16 +400,50 @@ function wagw_publish_docroot($app)
         . "RewriteRule ^wagw-setup\\.key$ - [F,L]\n</IfModule>\n" . $rules . "\n# END wagw\n" . ltrim($existing));
     @chmod($ht, 0644);
 
-    // Everything else in public/ (assets, favicon, robots.txt) as links that follow `current`.
+    // Everything else in public/ (assets, favicon, robots.txt) is COPIED, not linked: many shared hosts (LiteSpeed
+    // with symlink protection) refuse to serve files through links. .wagw-public lists what we own, so upgrades
+    // replace our copies and never touch the user's own files.
+    $manifest = $doc . '/.wagw-public';
+    $owned = is_file($manifest) ? array_filter(array_map('trim', file($manifest))) : array();
+    $published = array();
     foreach (scandir($pub) as $entry) {
         if ($entry === '.' || $entry === '..' || $entry === 'index.php' || $entry === '.htaccess') { continue; }
-        $target = $pub . '/' . $entry;
-        $link = $doc . '/' . $entry;
-        if (is_link($link) || (wagw_is_windows() && @readlink($link) !== false)) { if (!@unlink($link)) { @rmdir($link); } }
-        if (file_exists($link)) { $notes[] = "Left your existing $entry in place (the app's copy is not linked)."; continue; }
-        if (is_dir($target)) { wagw_link_dir($target, $link); } else { wagw_link_file($target, $link); }
+        $src = $pub . '/' . $entry;
+        $dst = $doc . '/' . $entry;
+        $isOurLink = is_link($dst) || (wagw_is_windows() && @readlink($dst) !== false);
+        if (!$isOurLink && file_exists($dst) && !in_array($entry, $owned, true)) {
+            $notes[] = "Left your existing $entry in place (the app's copy was not published).";
+            continue;
+        }
+        $tmp = $dst . '.wagw-new';
+        wagw_rrmdir($tmp);
+        wagw_copy_tree($src, $tmp);
+        wagw_rrmdir($dst);
+        if (!@rename($tmp, $dst)) { wagw_fail("Cannot put $entry in the web folder"); }
+        $published[] = $entry;
     }
+    foreach (array_diff($owned, $published) as $gone) {
+        if ($gone !== '' && strpos($gone, '/') === false && strpos($gone, '..') === false) { wagw_rrmdir($doc . '/' . $gone); }
+    }
+    file_put_contents($manifest, implode("\n", $published) . "\n");
+    @chmod($manifest, 0644);
     return $notes;
+}
+
+/** Copies a file or folder tree (following links in the source), web-readable: folders 0755, files 0644. */
+function wagw_copy_tree($src, $dst)
+{
+    if (is_dir($src)) {
+        if (!is_dir($dst) && !@mkdir($dst, 0755, true)) { wagw_fail("Cannot create $dst"); }
+        foreach (scandir($src) as $e) {
+            if ($e === '.' || $e === '..') { continue; }
+            wagw_copy_tree($src . '/' . $e, $dst . '/' . $e);
+        }
+        @chmod($dst, 0755);
+        return;
+    }
+    if (!@copy($src, $dst)) { wagw_fail("Cannot copy $src to $dst"); }
+    @chmod($dst, 0644);
 }
 
 /* ------------------------------------------------------------------ steps */
@@ -582,6 +619,14 @@ function wagw_step_switch()
     }
     $log .= $notes ? implode("\n", $notes) . "\n" : '';
 
+    $log .= wagw_self_test_log($app);
+    return $log;
+}
+
+/** Runs the self-test against APP_URL and returns a readable report. */
+function wagw_self_test_log($app)
+{
+    $log = '';
     // Self-test through the public URL, so a web-server problem shows up here instead of as a 404 later.
     $url = isset($_SESSION['cfg']['url']) ? $_SESSION['cfg']['url'] : null;
     if (!$url && preg_match('/^APP_URL=[\'"]?([^\'"\s]+)/m', (string) @file_get_contents($app . '/shared/.env'), $m)) { $url = $m[1]; }
@@ -595,11 +640,20 @@ function wagw_step_switch()
         if ($failed) {
             $log .= "\nSome checks failed. If the site's DNS or https is not set up yet, that is expected; otherwise:\n"
                 . "- /login failing while /up works means the web server is not reading .htaccess in the web folder.\n"
-                . "- /assets/app.css failing means it cannot follow the links to the app; in cPanel > Domains you can instead\n"
-                . "  set this subdomain's Document Root to " . $app . "/current/public\n";
+                . "- /assets/app.css failing means the web server is not serving the app's public files from the web folder;\n"
+                . "  try Refresh web folder, or in cPanel > Domains set this subdomain's Document Root to " . $app . "/current/public\n";
         }
     }
     return $log;
+}
+
+/** Re-publishes the web folder for the running release and re-checks it, without a new release. */
+function wagw_step_republish()
+{
+    $app = $_SESSION['app_dir'];
+    if (!is_dir($app . '/current')) { wagw_fail('No running release in ' . $app); }
+    $notes = wagw_publish_docroot($app);
+    return "Web folder refreshed from " . $app . "/current/public\n" . ($notes ? implode("\n", $notes) . "\n" : '') . wagw_self_test_log($app);
 }
 
 /* ------------------------------------------------------------------ controller */
@@ -659,6 +713,11 @@ if ($unlocked && $action !== '' && $action !== 'unlock') {
                 case 'prepare': $output = wagw_step_prepare_upgrade(); $step = 'migrate'; break;
                 case 'migrate': $output = wagw_step_migrate(); $step = 'switch'; break;
                 case 'switch': $output = wagw_step_switch(); $step = 'done'; break;
+                case 'republish':
+                    $_SESSION['mode'] = 'upgrade';
+                    $_SESSION['app_dir'] = wagw_post('app_dir', wagw_home() . '/wagw');
+                    if (!file_exists($_SESSION['app_dir'] . '/shared/.env')) { wagw_fail('No install found in ' . $_SESSION['app_dir']); }
+                    $output = wagw_step_republish(); $step = 'done'; break;
                 case 'restart': $step = 'checks'; unset($_SESSION['mode'], $_SESSION['rel'], $_SESSION['pkg'], $_SESSION['cfg']); break;
             }
         } catch (Throwable $e) {
@@ -797,6 +856,10 @@ ol li{margin-bottom:8px}footer{color:var(--muted);font-size:13px;text-align:cent
         <p>An install was found in <code><?= h(wagw_home() . '/wagw') ?></code><?= $cur ? ' (release ' . h($cur) . ')' : '' ?>. Upgrading takes a backup, puts the site in maintenance mode for a minute, runs the database migrations and switches to <?= h($rel['tag']) ?>. Your settings and data are kept.</p>
         <form method="post"><input type="hidden" name="csrf" value="<?= $csrf ?>"><input type="hidden" name="action" value="start-upgrade">
           <input type="hidden" name="app_dir" value="<?= h(wagw_home() . '/wagw') ?>"><button type="submit">Upgrade to <?= h($rel['tag']) ?></button></form>
+        <p class="hint">Site up but styles or icons missing? Refresh the web folder only: it re-copies the app's public files
+          and .htaccess from the running release (no download, no downtime) and re-checks the site.</p>
+        <form method="post"><input type="hidden" name="csrf" value="<?= $csrf ?>"><input type="hidden" name="action" value="republish">
+          <input type="hidden" name="app_dir" value="<?= h(wagw_home() . '/wagw') ?>"><button class="secondary" type="submit">Refresh web folder</button></form>
       <?php else: ?>
         <h2>Ready to install</h2>
         <p>Before you continue, create a MySQL database and user in <strong>cPanel &gt; MySQL Databases</strong> and give the user ALL PRIVILEGES on the database.</p>

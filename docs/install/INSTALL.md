@@ -49,7 +49,9 @@ cPanel > **MySQL Databases**:
 
 The app goes to `~/wagw` (outside the web root, as `releases/`, `shared/`, `current`). The document root gets a small
 `index.php` that runs the app, Laravel's `.htaccess` rules in a marked block (cPanel's own lines are kept), and
-links to the app's `assets/`, `favicon.ico` and `robots.txt`, so step 3 below is optional with this method. An
+copies of the app's `assets/`, `favicon.ico` and `robots.txt` (copies, not links: many shared hosts won't serve
+files through links; `.wagw-public` lists what the installer owns), so step 3 below is optional with this method.
+If styles ever go missing, open the installer and click **Refresh web folder**. An
 existing `index.php` is renamed, not deleted. When it finishes, the installer deletes itself and the setup key,
 and shows the cron line to add in cPanel > **Cron Jobs**.
 
