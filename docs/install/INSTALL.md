@@ -39,11 +39,11 @@ cPanel > **MySQL Databases**:
 2. cPanel > **Domains**: create `wagw-central.credible.host` (its document root can stay as cPanel suggests),
    then **SSL/TLS Status** > **Run AutoSSL** so the setup page is served over https.
 3. cPanel > **File Manager**: upload `wagw-setup.php` into that subdomain's document root.
-4. Open `https://wagw-central.credible.host/wagw-setup.php`. The first visit (and any visit after the key file is deleted) writes a setup key to your home folder,
-   `~/wagw-setup.key`, outside the web root. Open it in File Manager and paste it into the page. Only someone with
-   access to the hosting account can run the installer. If PHP can't write to the home folder, the key goes to
-   `wagw-setup.key.php` next to the installer instead (browsers get an empty page from it; open it in File Manager).
-   If it can write neither, the page says why, usually that PHP isn't running as your cPanel user.
+4. Open `https://wagw-central.credible.host/wagw-setup.php`. It writes a setup key next to itself, as
+   `wagw-setup.key.php` (a new one whenever the file is missing). Open that file in File Manager (View or Edit) and
+   paste the 32-character key into the page. Opened in a browser it shows nothing, so only someone with access to
+   the hosting account can unlock the installer. If that folder isn't writable, the key goes to your home folder
+   instead, and if neither works the page says why.
 5. Follow the steps: server checks, settings (URL, database from step 1, first admin), download (checked against
    the release's SHA-256), unpack, database and admin, go live.
 

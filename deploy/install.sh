@@ -29,7 +29,9 @@
 # It never overwrites an existing shared/.env and never drops data. Re-running it upgrades.
 # The subdomain's document root must point at $DIR/current/public (see INSTALL.md, step 3).
 set -Eeuo pipefail
-umask 027
+# The web server reads files as a different user from the account (cPanel): web files must be 0644/0755.
+# Secrets stay private: shared/.env is chmod 600 and shared/ is 750.
+umask 022
 
 PKG="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_SRC="$PKG/central"
@@ -147,6 +149,7 @@ make_shared_storage() {
   mkdir -p "$DIR/shared/storage/app/media" "$DIR/shared/storage/backups" "$DIR/shared/storage/logs" \
            "$DIR/shared/storage/framework/cache/data" "$DIR/shared/storage/framework/sessions" "$DIR/shared/storage/framework/views"
   [ "$DB_DRIVER" != "sqlite" ] || touch "$DIR/shared/database.sqlite"
+  chmod 750 "$DIR/shared"
 }
 
 new_release() {
@@ -154,6 +157,8 @@ new_release() {
   local rel="$DIR/releases/$ts"
   mkdir -p "$rel"
   cp -R "$APP_SRC/." "$rel/"
+  chmod -R u+rwX,go+rX,go-w "$rel"
+  chmod 755 "$DIR" "$DIR/releases"
   echo "$rel"
 }
 

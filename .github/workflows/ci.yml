@@ -109,6 +109,11 @@ jobs:
             --url=https://messages.example.test --admin-email=owner@example.test
           test -L /tmp/itest/wagw/current && test -L /tmp/itest/wagw/current/.env && test -L /tmp/itest/wagw/current/storage
           test "$(stat -c %a /tmp/itest/wagw/shared/.env)" = "600"
+          # the web server reads as another user on cPanel: web files must be world-readable
+          test "$(stat -c %a /tmp/itest/wagw/current/public/.htaccess)" = "644"
+          test "$(stat -c %a /tmp/itest/wagw/current/public/assets/app.css)" = "644"
+          test "$(stat -L -c %a /tmp/itest/wagw/current/public)" = "755"
+          test "$(stat -c %a /tmp/itest/wagw)" = "755"
       - name: upgrade, then roll back
         run: |
           cd /tmp/itest/wagw-central-*/

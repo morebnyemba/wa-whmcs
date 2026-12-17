@@ -25,7 +25,9 @@ error_reporting(E_ALL);
 ini_set('display_errors', '0');
 @set_time_limit(300);
 @ignore_user_abort(true);
-umask(027);
+// The web server reads files as a different user from the account (cPanel), so web files must be world-readable
+// (0644/0755). Only secrets are private: shared/.env and the setup key are written 0600.
+umask(022);
 
 header('X-Frame-Options: DENY');
 header('X-Content-Type-Options: nosniff');
@@ -58,10 +60,12 @@ function wagw_docroot()
 }
 
 /**
- * Where the setup key may live, in order: the home folder (outside the web root), else this folder as a PHP file
- * that exits before printing anything (so a browser gets an empty 404, while File Manager shows the key).
+ * Where the setup key may live, in order: next to this installer, as a PHP file that exits before printing anything
+ * (a browser gets an empty 404; File Manager shows the key), else the home folder. The installer's own folder comes
+ * first because it is where the user already is in File Manager; under CloudLinux CageFS the "home" PHP reports
+ * is not always the folder the user sees.
  */
-function wagw_key_candidates() { return array(wagw_home() . '/wagw-setup.key', wagw_docroot() . '/wagw-setup.key.php'); }
+function wagw_key_candidates() { return array(wagw_docroot() . '/wagw-setup.key.php', wagw_home() . '/wagw-setup.key'); }
 
 function wagw_read_key($path)
 {
@@ -147,7 +151,7 @@ function wagw_is_windows() { return DIRECTORY_SEPARATOR === '\\'; }
 
 function wagw_mkdir($dir)
 {
-    if (!is_dir($dir) && !@mkdir($dir, 0750, true) && !is_dir($dir)) { wagw_fail("Cannot create folder $dir"); }
+    if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) { wagw_fail("Cannot create folder $dir"); }
 }
 
 function wagw_rrmdir($dir)
@@ -162,6 +166,35 @@ function wagw_rrmdir($dir)
         if (is_link($p) || $f->isFile()) { @unlink($p); } else { @rmdir($p); }
     }
     @rmdir($dir);
+}
+
+/** Folders 0755 and files 0644 under $dir, so the web server can read them. Links are left alone. */
+function wagw_fix_perms($dir)
+{
+    @chmod($dir, 0755);
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::SELF_FIRST);
+    foreach ($it as $f) {
+        $p = $f->getPathname();
+        if (is_link($p)) { continue; }
+        @chmod($p, $f->isDir() ? 0755 : 0644);
+    }
+}
+
+/** Asks the live site for a page and a stylesheet, so a broken web-server setup is reported, not hidden. */
+function wagw_self_test($url)
+{
+    $out = array();
+    $checks = array('/up' => 'the app answers', '/assets/app.css' => 'styles load', '/login' => 'addresses without index.php work');
+    foreach ($checks as $path => $what) {
+        $ch = curl_init(rtrim($url, '/') . $path);
+        curl_setopt_array($ch, array(CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => 10, CURLOPT_USERAGENT => 'wagw-setup'));
+        curl_exec($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err = curl_error($ch);
+        curl_close($ch);
+        $out[] = array($code === 200, $path, $what, $code ? "HTTP $code" : $err);
+    }
+    return $out;
 }
 
 /** Directory link: a symlink; on Windows (local testing only) falls back to a junction. */
@@ -348,6 +381,7 @@ function wagw_publish_docroot($app)
     }
     file_put_contents($index, "<?php\n// WhatsApp Gateway: wagw-setup front controller. The app lives outside the web root, in $app.\n"
         . "require " . var_export($pub . '/index.php', true) . ";\n");
+    @chmod($index, 0644);
 
     // .htaccess: Laravel's rules in a marked block; anything cPanel put there (PHP handler lines) is kept.
     $ht = $doc . '/.htaccess';
@@ -356,13 +390,14 @@ function wagw_publish_docroot($app)
     $existing = preg_replace('/# BEGIN wagw.*?# END wagw\R?/s', '', $existing);
     file_put_contents($ht, "# BEGIN wagw (written by wagw-setup.php; replaced on upgrade)\n<IfModule mod_rewrite.c>\nRewriteEngine On\n"
         . "RewriteRule ^wagw-setup\\.key$ - [F,L]\n</IfModule>\n" . $rules . "\n# END wagw\n" . ltrim($existing));
+    @chmod($ht, 0644);
 
     // Everything else in public/ (assets, favicon, robots.txt) as links that follow `current`.
     foreach (scandir($pub) as $entry) {
         if ($entry === '.' || $entry === '..' || $entry === 'index.php' || $entry === '.htaccess') { continue; }
         $target = $pub . '/' . $entry;
         $link = $doc . '/' . $entry;
-        if (is_link($link)) { @unlink($link); }
+        if (is_link($link) || (wagw_is_windows() && @readlink($link) !== false)) { if (!@unlink($link)) { @rmdir($link); } }
         if (file_exists($link)) { $notes[] = "Left your existing $entry in place (the app's copy is not linked)."; continue; }
         if (is_dir($target)) { wagw_link_dir($target, $link); } else { wagw_link_file($target, $link); }
     }
@@ -453,11 +488,16 @@ function wagw_step_extract()
     if (!@rename($root[0] . '/central', $rel)) { wagw_fail("Cannot move the release into $rel"); }
     @copy($root[0] . '/VERSION', $rel . '/VERSION');
     wagw_rrmdir($tmp);
+    wagw_fix_perms($rel);
+    // The web server must be able to pass through to current/public; shared/ (settings, logs) stays private.
+    @chmod($app, 0755);
+    @chmod($app . '/releases', 0755);
 
     // shared/: .env and storage survive upgrades; the release links to them.
     foreach (array('storage/app/media', 'storage/backups', 'storage/logs', 'storage/framework/cache/data', 'storage/framework/sessions', 'storage/framework/views') as $d) {
         wagw_mkdir($app . '/shared/' . $d);
     }
+    @chmod($app . '/shared', 0750);
     if ($_SESSION['mode'] === 'install') {
         $c = $_SESSION['cfg'];
         if ($c['driver'] === 'sqlite') { touch($app . '/shared/database.sqlite'); }
@@ -535,7 +575,26 @@ function wagw_step_switch()
             if (basename($old) !== $_SESSION['rel']) { wagw_rrmdir($old); $log .= 'removed old release ' . basename($old) . "\n"; }
         }
     }
-    return $log . ($notes ? implode("\n", $notes) . "\n" : '');
+    $log .= $notes ? implode("\n", $notes) . "\n" : '';
+
+    // Self-test through the public URL, so a web-server problem shows up here instead of as a 404 later.
+    $url = isset($_SESSION['cfg']['url']) ? $_SESSION['cfg']['url'] : null;
+    if (!$url && preg_match('/^APP_URL=[\'"]?([^\'"\s]+)/m', (string) @file_get_contents($app . '/shared/.env'), $m)) { $url = $m[1]; }
+    if ($url) {
+        $failed = false;
+        $log .= "\nChecking $url:\n";
+        foreach (wagw_self_test($url) as $t) {
+            $log .= ($t[0] ? '  OK    ' : '  FAIL  ') . $t[1] . ' (' . $t[2] . '): ' . $t[3] . "\n";
+            $failed = $failed || !$t[0];
+        }
+        if ($failed) {
+            $log .= "\nSome checks failed. If the site's DNS or https is not set up yet, that is expected; otherwise:\n"
+                . "- /login failing while /up works means the web server is not reading .htaccess in the web folder.\n"
+                . "- /assets/app.css failing means it cannot follow the links to the app; in cPanel > Domains you can instead\n"
+                . "  set this subdomain's Document Root to " . $app . "/current/public\n";
+        }
+    }
+    return $log;
 }
 
 /* ------------------------------------------------------------------ controller */
@@ -696,7 +755,7 @@ ol li{margin-bottom:8px}footer{color:var(--muted);font-size:13px;text-align:cent
     <p>To prove you control this hosting account, open <strong>cPanel &gt; File Manager</strong>, go to the folder this installer is in
       (<code><?= h(dirname($KEY_PATH)) ?></code>) and open <code><?= h(basename($KEY_PATH)) ?></code> with <strong>Edit</strong> or <strong>View</strong>.
       The key is the line of 32 letters and digits under the first line. Paste it here.
-      <span class="hint">(Your home folder was not writable, so the key is kept here instead; browsers only get an empty page from that file.)</span></p>
+      <span class="hint">Click <strong>Reload</strong> in File Manager if you don't see the file. Opened in a browser it shows nothing, so the key stays private.</span></p>
     <?php else: ?>
     <p>To prove you control this hosting account, open <strong>cPanel &gt; File Manager</strong>, click <strong>Home</strong> (top left) and open
       <code><?= h(basename($KEY_PATH)) ?></code> (in <code><?= h(dirname($KEY_PATH)) ?></code>). Click <strong>Reload</strong> if you don't see it. Paste its contents here.</p>

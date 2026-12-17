@@ -41,8 +41,8 @@ WhatsApp number is blank, the client's phone number is used.
 
 1. Download `wagw-addon-setup.php` from the latest [release](https://github.com/morebnyemba/wa-whmcs/releases/latest).
 2. cPanel > **File Manager**: upload it to the WHMCS root folder (the one with `init.php` and `configuration.php`).
-3. Open `https://<your WHMCS address>/wagw-addon-setup.php`. The first visit writes a setup key to your home folder,
-   `~/wagw-addon-setup.key`. Open it in File Manager and paste it into the page.
+3. Open `https://<your WHMCS address>/wagw-addon-setup.php`. It writes a setup key next to itself, as
+   `wagw-addon-setup.key.php`. Open that file in File Manager and paste the 32-character key into the page.
 4. Click **Install**. It downloads `wagw-whmcs-addon-<version>.zip` from the release, checks its SHA-256, puts
    `modules/addons/wagw/` in place, then deletes itself and the key. The finish page links straight to
    Addon Modules (it follows a renamed admin folder) and shows the dispatcher cron line for step 5.

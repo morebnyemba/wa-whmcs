@@ -52,10 +52,12 @@ function wagw_home()
 }
 
 /**
- * Where the setup key may live, in order: the home folder (outside the web root), else this folder as a PHP file
- * that exits before printing anything (so a browser gets an empty 404, while File Manager shows the key).
+ * Where the setup key may live, in order: next to this installer, as a PHP file that exits before printing anything
+ * (a browser gets an empty 404; File Manager shows the key), else the home folder. The installer's own folder comes
+ * first because it is where the user already is in File Manager; under CloudLinux CageFS the "home" PHP reports
+ * is not always the folder the user sees.
  */
-function wagw_key_candidates() { return array(wagw_home() . '/wagw-addon-setup.key', wagw_root() . '/wagw-addon-setup.key.php'); }
+function wagw_key_candidates() { return array(wagw_root() . '/wagw-addon-setup.key.php', wagw_home() . '/wagw-addon-setup.key'); }
 
 function wagw_read_key($path)
 {
@@ -408,7 +410,7 @@ ol li{margin-bottom:8px}footer{color:var(--muted);font-size:13px;text-align:cent
     <p>To prove you control this hosting account, open <strong>cPanel &gt; File Manager</strong>, go to the folder this installer is in
       (<code><?= h(dirname($KEY_PATH)) ?></code>) and open <code><?= h(basename($KEY_PATH)) ?></code> with <strong>Edit</strong> or <strong>View</strong>.
       The key is the line of 32 letters and digits under the first line. Paste it here.
-      <span class="hint">(Your home folder was not writable, so the key is kept here instead; browsers only get an empty page from that file.)</span></p>
+      <span class="hint">Click <strong>Reload</strong> in File Manager if you don't see the file. Opened in a browser it shows nothing, so the key stays private.</span></p>
     <?php else: ?>
     <p>To prove you control this hosting account, open <strong>cPanel &gt; File Manager</strong>, click <strong>Home</strong> (top left) and open
       <code><?= h(basename($KEY_PATH)) ?></code> (in <code><?= h(dirname($KEY_PATH)) ?></code>). Click <strong>Reload</strong> if you don't see it. Paste its contents here.</p>

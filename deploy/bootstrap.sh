@@ -29,7 +29,7 @@
 #   --download-only       stop after downloading, checking and unpacking
 #   -h, --help
 set -Eeuo pipefail
-umask 077
+umask 022   # unpacked web files must stay readable by the web server; install.sh keeps secrets at 600
 
 main() {
   local REPO="${WAGW_REPO:-morebnyemba/wa-whmcs}" VERSION="latest" PACKAGE="" SHA="" WORKDIR="${HOME}/wagw-installer"
