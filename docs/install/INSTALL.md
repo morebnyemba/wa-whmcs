@@ -31,7 +31,32 @@ cPanel > **MySQL Databases**:
 2. Create a user, e.g. `wagw`, with a strong password. Note the full names cPanel shows.
 3. **Add User To Database** and tick **ALL PRIVILEGES**.
 
-## Step 2: Upload and run the installer
+## Step 2: Run the installer
+
+### Quickest: the bootstrapper (one command)
+
+In cPanel > **Terminal** (or SSH). The repository is private, so first give the session a GitHub token that
+can read it (a fine-grained token with **Contents: read-only** on this repository only). Type it at the hidden
+prompt, so it never lands in your shell history (and `curl -K -` keeps it out of the process list, which other
+users on a shared server can see):
+
+```bash
+read -rs GITHUB_TOKEN && export GITHUB_TOKEN
+printf 'header = "Authorization: Bearer %s"\n' "$GITHUB_TOKEN" | curl -fsSL -K - \
+  https://raw.githubusercontent.com/morebnyemba/wa-whmcs/main/deploy/bootstrap.sh -o bootstrap.sh
+bash bootstrap.sh                      # latest release; asks the questions below
+```
+
+The bootstrapper downloads `wagw-central-<version>.tar.gz` and `SHA256SUMS` from the repository's latest GitHub
+Release, refuses the package if its SHA-256 doesn't match, unpacks it to `~/wagw-installer/`, then runs
+`install.sh`. Every `install.sh` option works on it too, for example
+`bash bootstrap.sh --version=0.1.0 --url=https://messages.example.com --install-cron`, and
+`bash bootstrap.sh --upgrade` installs the latest release over an existing install. Other options:
+`--package=URL --sha256=HEX` for a package you host yourself, `--download-only` to unpack without installing.
+If the repository is ever made public, the token lines can be dropped and it becomes
+`curl -fsSL https://raw.githubusercontent.com/morebnyemba/wa-whmcs/main/deploy/bootstrap.sh | bash`.
+
+### Or: upload the package yourself
 
 1. cPanel > **File Manager**: upload `wagw-central-<version>.tar.gz` to your home folder (not `public_html`) and
    **Extract** it. You get a folder `wagw-central-<version>`.
@@ -179,6 +204,13 @@ release, migrates, switches `current` and keeps the last 3 releases. Roll back w
 | Sign-in does nothing | the site must be on https (secure session cookies) |
 | Messages stay queued | the cron job is missing or failing: Monitoring shows "Runner stalled" |
 | Webhook verification fails | the verify token in Meta must equal `WAGW_META_VERIFY_TOKEN`; run `php artisan config:cache` after editing `.env` |
+
+## Publishing a release (developers)
+
+Bump `Config::ADDON_VERSION`, then tag: `git tag v0.1.1 && git push origin v0.1.1`. CI builds the packages and
+creates the GitHub Release with `wagw-central-*.tar.gz`, `wagw-whmcs-addon-*.zip`, `SHA256SUMS` and `bootstrap.sh`;
+the bootstrapper picks up the latest release. Without CI, build locally and run
+`gh release create v0.1.1 dist/*.tar.gz dist/*.zip dist/SHA256SUMS dist/bootstrap.sh --generate-notes`.
 
 ## Building the packages (developers)
 

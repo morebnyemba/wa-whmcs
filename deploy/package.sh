@@ -41,7 +41,7 @@ echo "==> central: production dependencies"
     --no-interaction --no-progress --prefer-dist --quiet)
 rm -f "$STAGE/$CENTRAL_NAME/central"/bootstrap/cache/*.php
 
-cp "$HERE/deploy/install.sh" "$HERE/deploy/envwrite.php" "$HERE/deploy/cron.txt" "$STAGE/$CENTRAL_NAME/"
+cp "$HERE/deploy/install.sh" "$HERE/deploy/bootstrap.sh" "$HERE/deploy/envwrite.php" "$HERE/deploy/cron.txt" "$STAGE/$CENTRAL_NAME/"
 cp "$HERE/tools/hostcheck/hostcheck.php" "$STAGE/$CENTRAL_NAME/"
 cp "$HERE/docs/install/INSTALL.md" "$HERE/docs/install/WHMCS_SETUP.md" "$STAGE/$CENTRAL_NAME/"
 cp "$HERE/docs/templates/WHATSAPP_TEMPLATES.md" "$STAGE/$CENTRAL_NAME/"
@@ -65,7 +65,8 @@ $PHP_BIN -r '
     }
     $zip->close();' "$STAGE/$ADDON_NAME" "$DIST/$ADDON_NAME.zip"
 
-(cd "$DIST" && sha256sum "$CENTRAL_NAME.tar.gz" "$ADDON_NAME.zip" > SHA256SUMS)
+cp "$HERE/deploy/bootstrap.sh" "$DIST/bootstrap.sh"
+(cd "$DIST" && sha256sum "$CENTRAL_NAME.tar.gz" "$ADDON_NAME.zip" bootstrap.sh > SHA256SUMS)
 rm -rf "$STAGE"
 
 echo
