@@ -7,7 +7,7 @@ inbox for replies, across one or more WHMCS installations, on existing cPanel ho
 |---|---|
 | Central dashboard (Laravel) | `central/` |
 | WHMCS addon module | `whmcs-addon/modules/addons/wagw/` |
-| Installer, bootstrapper and packaging | `deploy/wagw-setup.php` (browser), `deploy/install.sh`, `deploy/bootstrap.sh`, `deploy/package.sh` |
+| Installer, bootstrapper and packaging | `deploy/wagw-setup.php` and `deploy/wagw-addon-setup.php` (browser), `deploy/install.sh`, `deploy/bootstrap.sh`, `deploy/package.sh` |
 | Host check | `tools/hostcheck/hostcheck.php` |
 
 **Install the central dashboard** on a cPanel account: upload `wagw-setup.php` from the latest
@@ -20,7 +20,7 @@ curl -fsSL https://raw.githubusercontent.com/morebnyemba/wa-whmcs/main/deploy/bo
 ```
 
 It downloads the latest [release](https://github.com/morebnyemba/wa-whmcs/releases), checks its SHA-256 and runs
-the installer. The WHMCS addon zip is attached to the same release. Full steps:
+the installer. For each WHMCS site, upload `wagw-addon-setup.php` from the same release to the WHMCS root and open it in your browser. Full steps:
 [docs/install/INSTALL.md](docs/install/INSTALL.md) (central dashboard) and
 [docs/install/WHMCS_SETUP.md](docs/install/WHMCS_SETUP.md) (each WHMCS site).
 Recommended WhatsApp templates: [docs/templates/WHATSAPP_TEMPLATES.md](docs/templates/WHATSAPP_TEMPLATES.md).

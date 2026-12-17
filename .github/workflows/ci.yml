@@ -25,7 +25,8 @@ jobs:
           php-version: ${{ matrix.php }}
           coverage: none
       - run: php -l tools/hostcheck/hostcheck.php
-      - run: php -l deploy/wagw-setup.php   # browser installer: must parse on old PHP to show "PHP 8.3+ needed"
+      - run: php -l deploy/wagw-setup.php        # browser installers: must parse on old PHP to show a readable page
+      - run: php -l deploy/wagw-addon-setup.php
 
   central:
     name: central (lint + tests on MySQL 8)
@@ -166,4 +167,4 @@ jobs:
       - name: create release with packages, SHA256SUMS and bootstrap.sh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/*.zip dist/SHA256SUMS dist/bootstrap.sh dist/wagw-setup.php --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/*.zip dist/SHA256SUMS dist/bootstrap.sh dist/wagw-setup.php dist/wagw-addon-setup.php --title "$GITHUB_REF_NAME" --generate-notes

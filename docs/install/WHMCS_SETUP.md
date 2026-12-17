@@ -35,7 +35,23 @@ developer can also read it from the `tblcustomfields` table.
 Why: the gateway sends only to clients who ticked *WhatsApp updates* (consent is required by default). If the
 WhatsApp number is blank, the client's phone number is used.
 
-## 2. Upload the addon
+## 2. Install the addon
+
+**Easiest, from the browser:**
+
+1. Download `wagw-addon-setup.php` from the latest [release](https://github.com/morebnyemba/wa-whmcs/releases/latest).
+2. cPanel > **File Manager**: upload it to the WHMCS root folder (the one with `init.php` and `configuration.php`).
+3. Open `https://<your WHMCS address>/wagw-addon-setup.php`. The first visit writes a setup key to your home folder,
+   `~/wagw-addon-setup.key`. Open it in File Manager and paste it into the page.
+4. Click **Install**. It downloads `wagw-whmcs-addon-<version>.zip` from the release, checks its SHA-256, puts
+   `modules/addons/wagw/` in place, then deletes itself and the key. The finish page links straight to
+   Addon Modules (it follows a renamed admin folder) and shows the dispatcher cron line for step 5.
+
+To **upgrade** later, upload it again and click **Upgrade**. The old folder is moved aside before the new one goes
+in, so WHMCS never sees a half-copied module. Settings live in the WHMCS database and are kept; open the addon
+once afterwards so WHMCS runs its upgrade step.
+
+**Or by hand:**
 
 1. Unzip `wagw-whmcs-addon-<version>.zip` on your computer. It contains `modules/addons/wagw/`.
 2. Upload the `wagw` folder to `<WHMCS root>/modules/addons/` (cPanel File Manager or FTP), so you have
