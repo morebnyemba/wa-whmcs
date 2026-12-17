@@ -152,27 +152,19 @@ In Meta Business Suite / developers.facebook.com:
    for the Cloud API (the number must not be active in the WhatsApp phone app).
 2. A **System User** with a permanent access token that has `whatsapp_business_messaging` and
    `whatsapp_business_management` on the WABA.
-3. **Webhook**: callback URL `https://wagw-central.credible.host/webhooks/meta`, verify token = the
-   `WAGW_META_VERIFY_TOKEN` value in `~/wagw/shared/.env`. Subscribe to the **messages** and
-   **message_template_status_update** fields.
+3. In the dashboard, open **Settings > WhatsApp** (super admins) and paste the **access token**, the **app secret**
+   (App settings > Basic) and the **WhatsApp Business Account ID**, then **Save credentials**. They are stored
+   encrypted and never shown again (ADR-013); values saved there take priority over `.env`, so no `config:cache`
+   is needed.
+4. On the same page click **Generate a new verify token** and copy it (shown once). In Meta > your app >
+   WhatsApp > Configuration set the callback URL to `https://wagw-central.credible.host/webhooks/meta`, paste the
+   token, **Verify and save**, and subscribe to **messages** and **message_template_status_update**.
+5. Click **Test and list numbers**, then **Add** next to your number (shared by all installations, or only one).
+   This replaces `php artisan wagw:number:add`.
 
-Then edit `~/wagw/shared/.env` (File Manager or `nano`) and fill in:
-
-```
-WAGW_META_ACCESS_TOKEN=…     # the System User token
-WAGW_META_APP_SECRET=…       # App settings > Basic > App secret (verifies webhook signatures)
-WAGW_META_WABA_ID=…          # WhatsApp Business Account ID
-WAGW_META_MESSAGING_LIMIT=250  # your current tier
-WAGW_ALERT_EMAIL=ops@example.com
-```
-
-Apply the change and check it:
-
-```bash
-cd ~/wagw/current && php artisan config:cache && php artisan wagw:doctor
-```
-
-`wagw:doctor` warns "no active number registered" until you do step 6.2.
+You can still put the same values in `~/wagw/shared/.env` instead (`WAGW_META_ACCESS_TOKEN`, `WAGW_META_APP_SECRET`,
+`WAGW_META_VERIFY_TOKEN`, `WAGW_META_WABA_ID`, then `php artisan config:cache`); the page shows where each value
+comes from. Set `WAGW_META_MESSAGING_LIMIT` (your current tier) and `WAGW_ALERT_EMAIL` in `.env`.
 
 ## Step 6: Set up the dashboard
 

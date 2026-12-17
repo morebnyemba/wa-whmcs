@@ -6,12 +6,14 @@ use App\Domain\Admin\Admin;
 use App\Domain\Conversations\Conversation;
 use App\Domain\Conversations\CustomerServiceWindow;
 use App\Domain\Conversations\Inbox;
+use App\Domain\Integrations\Installation;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
+use InvalidArgumentException;
 
 /**
  * GET /conversations/{id}: thread view with window state and delivery ticks (FR-11); opening it marks the
@@ -33,7 +35,20 @@ class ConversationController extends Controller
         $thread = $inbox->thread($admin, $conversation, $before);
         $conversation->loadMissing(['waContact', 'client', 'installation']);
 
+        // The inbox list shown beside the chat on wide screens: first page, same filters as the list it came from.
+        $filters = ['cursor' => null] + Inbox::filtersFrom($request->query());
+        try {
+            $list = $inbox->page($admin, $filters);
+        } catch (InvalidArgumentException) {
+            $filters = Inbox::filtersFrom([]);
+            $list = $inbox->page($admin, $filters);
+        }
+
         return view('conversation', [
+            'conversations' => $list['conversations'],
+            'nextCursor' => $list['next_cursor'],
+            'filters' => $filters,
+            'installations' => Installation::query()->whereIn('id', $admin->visibleInstallationIds())->orderBy('id')->pluck('name', 'id'),
             'conversation' => $conversation,
             'messages' => $thread['messages'],
             'olderCursor' => $thread['older_cursor'],

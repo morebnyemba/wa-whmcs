@@ -23,13 +23,7 @@ class InboxController extends Controller
         /** @var Admin $admin */
         $admin = $request->user();
 
-        $q = trim((string) $request->query('q', ''));
-        $filters = [
-            'filter' => in_array($request->query('filter'), Inbox::FILTERS, true) ? (string) $request->query('filter') : 'all',
-            'installation' => $request->integer('installation') ?: null,
-            'q' => mb_strlen($q) >= Inbox::SEARCH_MIN_LENGTH ? mb_substr($q, 0, Inbox::SEARCH_MAX_LENGTH) : '',
-            'cursor' => is_string($request->query('cursor')) ? (string) $request->query('cursor') : null,
-        ];
+        $filters = Inbox::filtersFrom($request->query());
 
         try {
             $page = $inbox->page($admin, $filters);

@@ -1,4 +1,4 @@
-@extends('layouts.app', ['active' => 'settings', 'section' => 'installations'])
+@extends('layouts.app', ['active' => 'settings', 'section' => 'installations', 'noScript' => true])
 @section('title', 'Installations')
 @php($ago = fn ($at) => $at === null ? 'never' : $at->diffForHumans())
 @section('content')

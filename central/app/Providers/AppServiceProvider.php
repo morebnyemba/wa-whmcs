@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Domain\Admin\Admin;
 use App\Domain\Admin\ConversationPolicy;
 use App\Domain\Conversations\Conversation;
+use App\Domain\Settings\MetaSettings;
 use App\Domain\WhatsApp\CloudApiGateway;
 use App\Domain\WhatsApp\ErrorClassifier;
 use App\Domain\WhatsApp\FakeGateway;
@@ -33,5 +34,8 @@ class AppServiceProvider extends ServiceProvider
         // T-04 (§9.1): conversation access and super-admin-only settings.
         Gate::policy(Conversation::class, ConversationPolicy::class);
         Gate::define('manage-settings', fn (Admin $admin) => $admin->isActive() && $admin->isSuperAdmin());
+
+        // ADR-013: Meta credentials saved in Settings > WhatsApp override the .env values (encrypted at rest).
+        MetaSettings::applyToConfig();
     }
 }

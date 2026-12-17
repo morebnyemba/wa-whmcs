@@ -2,11 +2,10 @@
 
 namespace App\Console\Commands;
 
-use App\Domain\Integrations\Installation;
 use App\Domain\WhatsApp\GatewayException;
-use App\Domain\WhatsApp\WhatsAppGateway;
-use App\Domain\WhatsApp\WhatsappNumber;
+use App\Domain\WhatsApp\NumberRegistry;
 use Illuminate\Console\Command;
+use InvalidArgumentException;
 
 /**
  * wagw:number:add - register a WhatsApp Cloud API phone number with the gateway (setup step, INSTALL.md step 6).
@@ -24,19 +23,19 @@ class AddNumberCommand extends Command
 
     protected $description = 'Register a WhatsApp phone number, or list the numbers on your WABA';
 
-    public function handle(WhatsAppGateway $gateway): int
+    public function handle(NumberRegistry $registry): int
     {
         $waba = (string) ($this->option('waba') ?: config('wagw.meta.waba_id'));
         if ($waba === '') {
-            $this->error('Set WAGW_META_WABA_ID in .env (then php artisan config:cache) or pass --waba=.');
+            $this->error('Set the WhatsApp Business Account ID in Settings > WhatsApp (or WAGW_META_WABA_ID in .env), or pass --waba=.');
 
             return self::FAILURE;
         }
 
         try {
-            $remote = $gateway->listPhoneNumbers($waba);
+            $remote = $registry->remote($waba);
         } catch (GatewayException $e) {
-            $this->error('Meta refused the request: '.$e->error->class.': '.$e->error->title.'. Check WAGW_META_ACCESS_TOKEN.');
+            $this->error('Meta refused the request: '.$e->error->class.': '.$e->error->title.'. Check the access token.');
 
             return self::FAILURE;
         }
@@ -51,34 +50,20 @@ class AddNumberCommand extends Command
             return self::SUCCESS;
         }
 
-        $listed = collect($remote)->first(fn ($n) => (string) ($n['id'] ?? '') === $id);
-        if ($listed === null) {
-            $this->error("Phone number ID $id is not on WABA $waba. Run without an ID to list the numbers.");
-
-            return self::FAILURE;
-        }
-
         $installationId = $this->option('installation');
-        if ($installationId !== null && Installation::query()->find((int) $installationId) === null) {
-            $this->error("No installation with id $installationId (see Settings > Installations).");
+        try {
+            $number = $registry->register($id, $installationId !== null ? (int) $installationId : null, $this->option('label') ?: null, $waba);
+        } catch (InvalidArgumentException $e) {
+            $this->error($e->getMessage() === 'installation_not_found'
+                ? "No installation with id $installationId (see Settings > Installations)."
+                : "Phone number ID $id is not on WABA $waba. Run without an ID to list the numbers.");
+
+            return self::FAILURE;
+        } catch (GatewayException $e) {
+            $this->error('Meta refused the request: '.$e->error->class.': '.$e->error->title.'.');
 
             return self::FAILURE;
         }
-
-        try {
-            $info = $gateway->phoneInfo($id) + $listed;
-        } catch (GatewayException $e) {
-            $info = $listed;
-        }
-
-        $number = WhatsappNumber::query()->updateOrCreate(['phone_number_id' => $id], [
-            'display_phone_number' => (string) ($info['display_phone_number'] ?? $id),
-            'waba_id' => $waba,
-            'installation_id' => $installationId !== null ? (int) $installationId : null,
-            'label' => (string) ($this->option('label') ?: ($info['verified_name'] ?? 'WhatsApp number')),
-            'quality_rating' => isset($info['quality_rating']) ? (string) $info['quality_rating'] : null,
-            'status' => 'active',
-        ]);
 
         $this->info(sprintf('%s %s (%s), %s.', $number->wasRecentlyCreated ? 'Registered' : 'Updated',
             $number->display_phone_number, $number->label, $number->installation_id ? 'dedicated to installation '.$number->installation_id : 'shared by all installations'));

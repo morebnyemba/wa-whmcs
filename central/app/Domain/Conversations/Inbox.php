@@ -64,6 +64,36 @@ class Inbox
     // ---- inbox list ----------------------------------------------------------------------------------
 
     /**
+     * Inbox filters from a request's query string, validated (shared by the inbox and the conversation view,
+     * which shows the same list beside the open chat).
+     *
+     * @param  array<string, mixed>  $query
+     * @return array{filter: string, installation: ?int, q: string, cursor: ?string}
+     */
+    public static function filtersFrom(array $query): array
+    {
+        $q = trim(is_string($query['q'] ?? null) ? $query['q'] : '');
+        $installation = filter_var($query['installation'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+
+        return [
+            'filter' => in_array($query['filter'] ?? null, self::FILTERS, true) ? (string) $query['filter'] : 'all',
+            'installation' => $installation === false ? null : $installation,
+            'q' => mb_strlen($q) >= self::SEARCH_MIN_LENGTH ? mb_substr($q, 0, self::SEARCH_MAX_LENGTH) : '',
+            'cursor' => is_string($query['cursor'] ?? null) ? $query['cursor'] : null,
+        ];
+    }
+
+    /** @param  array{filter: string, installation: ?int, q: string}  $filters  query parameters that keep the list as it is */
+    public static function listQueryString(array $filters): array
+    {
+        return array_filter([
+            'filter' => $filters['filter'] !== 'all' ? $filters['filter'] : null,
+            'installation' => $filters['installation'],
+            'q' => $filters['q'] !== '' ? $filters['q'] : null,
+        ]);
+    }
+
+    /**
      * One page of the inbox, newest activity first, keyset-paginated on (last_message_at, id).
      *
      * $filters: filter (FILTERS, default all), installation (int|null, must be visible), q (search),

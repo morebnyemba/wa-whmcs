@@ -16,7 +16,8 @@
     'use strict';
 
     var body = document.body;
-    if (!body || !body.classList.contains('dash')) {
+    // Only the inbox and conversation pages carry data-page (layouts/app no longer has a "dash" class).
+    if (!body || !body.hasAttribute('data-page')) {
         return;
     }
 
@@ -529,6 +530,8 @@
                 return;
             }
             button.disabled = true;
+            button.classList.add('is-busy');
+            button.setAttribute('aria-busy', 'true');
         }
         composerStatus('Sending...', false);
         request(form.action, { method: 'POST', body: new FormData(form) })
@@ -564,11 +567,94 @@
             .then(function () {
                 if (button) {
                     button.disabled = false;
+                    button.classList.remove('is-busy');
+                    button.removeAttribute('aria-busy');
                 }
             });
     }
 
     document.addEventListener('submit', submitReply);
+
+    // ---- full-screen (focus) mode --------------------------------------------------------------------
+    // Hides the app chrome so the inbox fills the window (html.is-focus), and also asks the browser for real
+    // full screen when the button is pressed. The choice is remembered on this device; Esc leaves it.
+
+    var FOCUS_KEY = 'wagw.inboxFocus';
+    var focusButtons = Array.prototype.slice.call(document.querySelectorAll('[data-focus-toggle]'));
+
+    function setFocus(on, fromButton) {
+        document.documentElement.classList.toggle('is-focus', on);
+        focusButtons.forEach(function (b) {
+            b.setAttribute('aria-pressed', on ? 'true' : 'false');
+            b.title = on ? 'Exit full screen' : 'Full screen';
+            var svg = b.querySelector('svg');
+            var use = b.querySelector('use');
+            if (svg) { svg.setAttribute('aria-label', b.title); }
+            if (use) { use.setAttribute('href', on ? '#i-minimize' : '#i-maximize'); }
+        });
+        try { localStorage.setItem(FOCUS_KEY, on ? '1' : '0'); } catch (e) { /* private mode */ }
+        if (!fromButton) { return; }
+        var el = document.documentElement;
+        if (on && el.requestFullscreen && !document.fullscreenElement) {
+            el.requestFullscreen().catch(function () { /* not allowed here: focus mode still applies */ });
+        } else if (!on && document.fullscreenElement && document.exitFullscreen) {
+            document.exitFullscreen().catch(function () {});
+        }
+    }
+
+    if (focusButtons.length) {
+        focusButtons.forEach(function (b) {
+            b.hidden = false;
+            b.addEventListener('click', function () {
+                setFocus(!document.documentElement.classList.contains('is-focus'), true);
+            });
+        });
+        var remembered = false;
+        try { remembered = localStorage.getItem(FOCUS_KEY) === '1'; } catch (e) { /* ignore */ }
+        // ?focus=1 opens straight in full-screen mode (a link can point there), ?focus=0 leaves it.
+        var asked = new URLSearchParams(location.search).get('focus');
+        if (asked === '1' || asked === '0') { remembered = asked === '1'; }
+        setFocus(remembered, false);
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && document.documentElement.classList.contains('is-focus') && !document.fullscreenElement) {
+                var t = e.target;
+                if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT') && t.value) { return; }
+                setFocus(false, true);
+            }
+        });
+        // Leaving browser full screen (Esc, F11) leaves focus mode too, so the two never disagree.
+        document.addEventListener('fullscreenchange', function () {
+            if (!document.fullscreenElement && document.documentElement.classList.contains('is-focus')) {
+                setFocus(false, false);
+            }
+        });
+    }
+
+    // Keep the open conversation in view in the list pane.
+    var current = document.querySelector('#conversation-list a[aria-current="page"]');
+    if (current && current.scrollIntoView) { current.scrollIntoView({ block: 'nearest' }); }
+
+    // Start the open thread at its latest message.
+    var threadWrap = document.querySelector('.pane-chat .thread-wrap');
+    if (threadWrap && body.getAttribute('data-live') === '1') {
+        threadWrap.scrollTop = threadWrap.scrollHeight;
+        // Phones: the page scrolls instead of the thread, so bring the latest message and the composer into view.
+        var composerBox = document.getElementById('composer');
+        if (threadWrap.scrollHeight <= threadWrap.clientHeight + 1 && composerBox && composerBox.scrollIntoView) {
+            composerBox.scrollIntoView({ block: 'end' });
+        }
+        // New messages keep the thread pinned to the bottom, unless the admin scrolled up to read history.
+        var stick = true;
+        threadWrap.addEventListener('scroll', function () {
+            stick = threadWrap.scrollHeight - threadWrap.scrollTop - threadWrap.clientHeight < 120;
+        });
+        var threadList = document.getElementById('thread');
+        if (threadList && window.MutationObserver) {
+            new MutationObserver(function () {
+                if (stick) { threadWrap.scrollTop = threadWrap.scrollHeight; }
+            }).observe(threadList, { childList: true });
+        }
+    }
 
     startCountdown();
     if (pollUrl) {

@@ -5,6 +5,7 @@ use App\Http\Controllers\Auth\SsoController;
 use App\Http\Controllers\Dashboard\ContactLinkController;
 use App\Http\Controllers\Dashboard\ConversationController;
 use App\Http\Controllers\Dashboard\CustomerPanelController;
+use App\Http\Controllers\Dashboard\HomeController;
 use App\Http\Controllers\Dashboard\InboxController;
 use App\Http\Controllers\Dashboard\MediaController;
 use App\Http\Controllers\Dashboard\MonitoringController;
@@ -16,6 +17,7 @@ use App\Http\Controllers\Settings\AdminController;
 use App\Http\Controllers\Settings\InstallationController;
 use App\Http\Controllers\Settings\RuleController;
 use App\Http\Controllers\Settings\TemplateController;
+use App\Http\Controllers\Settings\WhatsappController;
 use App\Http\Controllers\Webhook\MetaWebhookController;
 use App\Http\Middleware\VerifyMetaSignature;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -28,8 +30,8 @@ use Illuminate\Support\Facades\Route;
 | The health route /up is registered in bootstrap/app.php.
 */
 
-// The dashboard home is the inbox; guests are sent on to /login by the auth middleware.
-Route::get('/', fn () => redirect()->route('inbox'));
+// Dashboard home: KPI tiles and charts (scoped like the inbox); guests are sent on to /login by the auth middleware.
+Route::get('/', HomeController::class)->middleware('auth')->name('dashboard');
 
 // T-04: local login (throttling and lockout live in LoginController) and admin settings.
 Route::middleware('guest')->group(function () {
@@ -59,6 +61,15 @@ Route::middleware(['auth', 'can:manage-settings'])->group(function () {
         ->whereNumber('installation')->name('settings.installations.update');
     Route::post('/settings/installations/{installation}/rotate-secret', [InstallationController::class, 'rotateSecret'])
         ->whereNumber('installation')->name('settings.installations.rotate');
+});
+
+// ADR-013: Meta credentials (encrypted, write-only), connection test, verify token, phone numbers (super_admin).
+Route::middleware(['auth', 'can:manage-settings'])->group(function () {
+    Route::get('/settings/whatsapp', [WhatsappController::class, 'index'])->name('settings.whatsapp');
+    Route::post('/settings/whatsapp', [WhatsappController::class, 'update'])->middleware('throttle:30,1')->name('settings.whatsapp.update');
+    Route::post('/settings/whatsapp/verify-token', [WhatsappController::class, 'verifyToken'])->middleware('throttle:10,1')->name('settings.whatsapp.verify-token');
+    Route::post('/settings/whatsapp/test', [WhatsappController::class, 'test'])->middleware('throttle:10,1')->name('settings.whatsapp.test');
+    Route::post('/settings/whatsapp/numbers', [WhatsappController::class, 'addNumber'])->middleware('throttle:20,1')->name('settings.whatsapp.numbers');
 });
 
 // T-11: synced Meta templates, sync now, parameter maps (super_admin).

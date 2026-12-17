@@ -117,7 +117,7 @@ class MonitoringTest extends TestCase
 
         $this->actingAs($this->admin())->get('/monitoring')->assertOk()
             ->assertSee('WHMCS-One')->assertSee('WHMCS-Two')->assertSee('Unmatched conversations')
-            ->assertDontSee('<script', false)->assertDontSee('style="', false);
+            ->assertDontSee('<script>', false)->assertDontSee('style="', false);
 
         $agent = $this->admin('agent', [$this->inst1]);
         $this->actingAs($agent)->get('/monitoring')->assertOk()

@@ -1583,6 +1583,16 @@ Rollback: `ln -sfn releases/PREVIOUS_TS current`. Migrations are additive (§7.5
 - **Decision**: Option 2 as the default; the operator may switch a rule to `consent_required = 0` only after Q-3 is answered. Recipient order: WhatsApp custom field, then the main phone (per rule policy). Normalized with libphonenumber using the client's country.
 - **Consequences**: Coverage at launch depends on collecting consent (e.g. the client area, a checkbox at order, an email campaign). Messages are `skipped` with reason `no_consent`, visible in /notifications.
 
+### ADR-013: Meta credentials editable in the dashboard, stored encrypted in the database
+- **Status**: Accepted (2026-12-17, requested by the operator, who has File Manager but limited Terminal access)
+- **Context**: §10.4 put the Meta access token, app secret, verify token and WABA ID in `.env` only. Changing them meant editing `.env` on the server and running `php artisan config:cache`, and registering a number needed `php artisan wagw:number:add`. §14 already allows secrets in "`.env` or encrypted DB columns".
+- **Options considered**:
+  1. Keep `.env` only. Safest surface, but every change needs server access and a cache rebuild.
+  2. **Dashboard settings in an encrypted `app_settings` table**, loaded over the `.env` values at boot; `.env` stays the fallback.
+  3. Move all secrets to the database. Also covers `APP_KEY` and DB credentials, which cannot work (they are needed to reach the database).
+- **Decision**: Option 2. `App\Domain\Settings\MetaSettings` stores `access_token`, `app_secret`, `verify_token` and `waba_id` encrypted with `APP_KEY` (Laravel `Crypt`), and `AppServiceProvider::boot` copies the stored values over `config('wagw.meta.*')` before the gateway is built. Settings > WhatsApp (super admins, `can:manage-settings`) is write-only for secrets: the page shows whether each value is set, where it comes from (dashboard or `.env`) and who changed it when, never the value. A new verify token is shown once. Every change is audited without values. The page loads no script, like Settings > Installations. The same page lists the WABA's phone numbers and registers one (`NumberRegistry`, shared with `wagw:number:add`).
+- **Consequences**: Any super admin can change where messages go, so the role stays small. Losing or rotating `APP_KEY` makes the stored values unreadable: they are ignored (the `.env` fallback applies) and must be entered again. Backups contain the values encrypted. One small indexed read per request. No migration rewrites existing data (additive table).
+
 ## 12. Risks and Trade-offs
 
 | ID | Risk | Likelihood | Impact | Mitigation | Owner / Task |

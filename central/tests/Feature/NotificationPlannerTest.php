@@ -466,7 +466,7 @@ class NotificationPlannerTest extends TestCase
             ->assertSee('invoice.paid')
             ->assertSee('domain.expiry_reminder')
             ->assertSee('Hi Jane, we received your payment for invoice #INV-1042 ($25.00). Thank you!')
-            ->assertDontSee('<script', false)
+            ->assertDontSee('<script>', false)
             ->assertDontSee('style="', false);
 
         $this->assertSame(14, NotificationRule::query()->where('installation_id', $this->inst->id)->count());

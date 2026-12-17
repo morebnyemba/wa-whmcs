@@ -1,4 +1,5 @@
-{{-- T-17 conversation view (FR-11, FR-13). T-18 composer (FR-11, FR-14); T-19 adds the customer panel. No inline script or style (CSP). --}}
+{{-- T-17 conversation view (FR-11, FR-13). T-18 composer (FR-11, FR-14); T-19 adds the customer panel. No inline script or style (CSP).
+     Wide screens show three panes: the inbox list (partials.conv-list-pane), the chat and the customer panel. --}}
 @extends('layouts.app', ['active' => 'inbox', 'unreadTotal' => $unreadTotal])
 @section('title', $inbox::displayName($conversation))
 @push('head')
@@ -15,45 +16,51 @@
       data-poll-interval="{{ (int) config('wagw.dashboard.poll_interval_ms', 10000) }}"
       data-poll-hidden-interval="{{ (int) config('wagw.dashboard.poll_hidden_interval_ms', 60000) }}"
       data-poll-idle-ms="{{ (int) config('wagw.dashboard.poll_idle_pause_ms', 1800000) }}"
+      data-filter="{{ $filters['filter'] }}"
+      data-installation="{{ $filters['installation'] ?? '' }}"
+      data-search="{{ $filters['q'] !== '' ? '1' : '0' }}"
+      data-first-page="1"
 @endsection
 @section('content')
-@php($name = $inbox::displayName($conversation))
-<div class="container conversation">
-    <header class="conv-header">
-        <a href="{{ route('inbox') }}" class="btn btn-secondary btn-icon back-btn" title="Back to inbox"><x-icon name="arrow-left" label="Back to inbox" /></a>
-        <div class="conv-ident">
-            <span class="avatar avatar-lg" aria-hidden="true">{{ $inbox::initials($name) }}</span>
-            <div class="conv-title">
-                <h1>{{ $name }}</h1>
-                <span class="muted">{{ $inbox::phone($conversation) }}</span>
-            </div>
-        </div>
-        <section class="conv-meta" aria-label="Conversation details">
-            <span class="tag tag-inst"><x-icon name="server" /> {{ $conversation->installation?->name ?? ($conversation->match_status === 'unmatched' ? 'Unassigned' : 'Both installations') }}</span>
-            <x-status :value="$conversation->match_status" id="match-status" :label="ucfirst($conversation->match_status)" />
-            @if ($conversation->opted_out_at)<x-status value="opted out" label="Opted out" />@endif
-            @if ($conversation->archived_at)<span class="tag"><x-icon name="archive" /> Archived</span>@endif
+@php $name = $inbox::displayName($conversation); @endphp
+@include('partials.alerts')
+@include('partials.flash')
+<div class="workspace workspace-conversation">
+    @include('partials.conv-list-pane', ['activeId' => (int) $conversation->id])
 
-            <span class="actions">
+    <section class="pane pane-chat conversation" aria-label="Conversation with {{ $name }}">
+        <header class="conv-header">
+            <a href="{{ route('inbox', $inbox::listQueryString($filters)) }}" class="btn btn-ghost btn-icon back-btn" title="Back to inbox"><x-icon name="arrow-left" label="Back to inbox" /></a>
+            <div class="conv-ident">
+                <span class="avatar" aria-hidden="true">{{ $inbox::initials($name) }}</span>
+                <div class="conv-title">
+                    <h2>{{ $name }}</h2>
+                    <span class="conv-subline">
+                        <span class="muted">{{ $inbox::phone($conversation) }}</span>
+                        <span class="tag tag-inst"><x-icon name="server" /> {{ $conversation->installation?->name ?? ($conversation->match_status === 'unmatched' ? 'Unassigned' : 'Both installations') }}</span>
+                        <x-status :value="$conversation->match_status" id="match-status" :label="ucfirst($conversation->match_status)" />
+                        @if ($conversation->opted_out_at)<x-status value="opted out" label="Opted out" />@endif
+                        @if ($conversation->archived_at)<span class="tag"><x-icon name="archive" /> Archived</span>@endif
+                    </span>
+                </div>
+            </div>
+            <div class="conv-actions" aria-label="Conversation actions">
                 <form method="POST" action="{{ route('conversations.state', $conversation->id) }}" class="inline">
                     @csrf
                     <input type="hidden" name="state" value="unread">
-                    <button type="submit" class="secondary"><x-icon name="unread" /> Mark unread</button>
+                    <button type="submit" class="ghost btn-icon" title="Mark unread"><x-icon name="unread" label="Mark unread" /></button>
                 </form>
                 <form method="POST" action="{{ route('conversations.state', $conversation->id) }}" class="inline">
                     @csrf
                     <input type="hidden" name="state" value="{{ $conversation->archived_at ? 'unarchive' : 'archive' }}">
-                    <button type="submit" class="secondary"><x-icon name="archive" /> {{ $conversation->archived_at ? 'Unarchive' : 'Archive' }}</button>
+                    <button type="submit" class="ghost btn-icon" title="{{ $conversation->archived_at ? 'Unarchive' : 'Archive' }}"><x-icon name="archive" :label="$conversation->archived_at ? 'Unarchive' : 'Archive'" /></button>
                 </form>
-            </span>
-        </section>
-    </header>
+                <a href="#customer" class="btn btn-ghost btn-icon customer-jump" title="Customer information"><x-icon name="user" label="Customer information" /></a>
+                <button type="button" class="ghost btn-icon" data-focus-toggle hidden title="Full screen" aria-pressed="false"><x-icon name="maximize" label="Full screen" /></button>
+            </div>
+        </header>
 
-    @include('partials.alerts')
-    @include('partials.flash')
-
-    <div class="conv-layout">
-        <section class="chat" aria-label="Messages">
+        <div class="chat">
             <div id="window" class="window {{ $window['open'] ? 'is-open' : 'is-closed' }}" role="status"
                  data-open="{{ $window['open'] ? '1' : '0' }}"
                  data-expires-at="{{ $window['expires_at'] ?? '' }}"
@@ -77,7 +84,7 @@
 
                 <ol class="thread" id="thread">
                     @forelse ($messages as $m)
-                        @php($row = $inbox->messageRow($m))
+                        @php $row = $inbox->messageRow($m); @endphp
                         <li class="msg msg-{{ $row['direction'] }}" data-id="{{ $row['id'] }}">
                             @if ($row['body'] !== null && $row['body'] !== '')
                                 <div class="msg-body">{!! $inbox::whatsappHtml($row['body']) !!}</div>
@@ -137,7 +144,7 @@
                         </form>
                     @endif
 
-                    @php($templates = $replies->templates($conversation))
+                    @php $templates = $replies->templates($conversation); @endphp
                     <details class="templates" id="template-picker"{{ $window['open'] ? '' : ' open' }}>
                         <summary><x-icon name="file-text" /> Send a template ({{ count($templates) }})</summary>
                         @forelse ($templates as $tpl)
@@ -161,9 +168,11 @@
                     </details>
                 @endif
             </section>
-        </section>
+        </div>
+    </section>
 
-        <aside class="conv-aside">
+    <aside id="customer" class="pane pane-aside conv-aside" aria-label="Customer">
+        <a href="#close-customer" class="btn btn-ghost btn-icon aside-close" title="Close customer information"><x-icon name="x-circle" label="Close customer information" /></a>
             {{-- T-19: customer information panel, loaded by /assets/customer-panel.js (the link is the no-JS fallback). --}}
             <details id="customer-panel" class="customer-panel" open data-url="{{ route('conversations.customer', $conversation->id) }}">
                 <summary><x-icon name="user" /> Customer information</summary>
@@ -171,8 +180,5 @@
                 <div data-panel-content aria-live="polite"><p><a href="{{ route('conversations.customer', $conversation->id) }}">Show customer information</a></p></div>
             </details>
         </aside>
-    </div>
-
-    <p id="poll-state" class="poll-state" aria-live="polite"></p>
 </div>
 @endsection

@@ -2,8 +2,9 @@
     Shell for every signed-in screen: a sidebar from 1024 px (full or collapsed to an icon rail, remembered in
     the wagw_sidebar cookie via POST /ui/sidebar), a top bar plus bottom tab bar below that.
     Sections: title, body (extra <body> attributes, e.g. data-page), content. Stacks: head (extra CSS/JS).
-    Variables: $active (inbox|notifications|monitoring|settings), $section (settings page), $unreadTotal (optional).
-    No inline script or style (CSP), and no script of its own: settings pages load none. The unread badges carry
+    Variables: $active (dashboard|inbox|notifications|monitoring|settings), $section (settings page), $unreadTotal (optional).
+    No inline script or style (CSP). Every page loads /assets/ui.js (loading bar and busy buttons) unless it
+    passes noScript => true: pages that show one-time secrets (installations, WhatsApp settings) load no script. The unread badges carry
     data-unread-total so app.js updates them live; the sidebar one keeps id="unread-total".
 --}}
 @php
@@ -16,11 +17,13 @@
     $health = \App\Domain\Monitoring\AlertEvaluator::banner($me);
     $healthBad = collect($health)->contains(fn ($a) => strtolower((string) ($a['severity'] ?? '')) === 'page');
     $mainNav = [
+        'dashboard' => [route('dashboard'), 'Dashboard', 'dashboard'],
         'inbox' => [route('inbox'), 'Inbox', 'inbox'],
         'notifications' => [route('notifications'), 'Notifications', 'bell'],
         'monitoring' => [route('monitoring'), 'Monitoring', 'activity'],
     ];
     $settingsNav = [
+        'whatsapp' => [route('settings.whatsapp'), 'WhatsApp', 'whatsapp'],
         'installations' => [route('settings.installations'), 'Installations', 'server'],
         'rules' => [route('settings.rules'), 'Rules', 'zap'],
         'templates' => [route('settings.templates'), 'Templates', 'file-text'],
@@ -39,15 +42,17 @@
     <meta name="theme-color" content="#2563eb">
     <title>@yield('title') · {{ config('app.name') }}</title>
     <link rel="stylesheet" href="{{ asset('assets/app.css') }}">
+    @unless ($noScript ?? false)<script src="{{ asset('assets/ui.js') }}" defer></script>@endunless
     @stack('head')
 </head>
 <body class="app{{ $collapsed ? ' is-collapsed' : '' }}" @yield('body')>
 @include('partials.icons')
+<div class="page-progress" aria-hidden="true"><span class="page-progress-bar"></span><span class="page-progress-note">Still working…</span></div>
 <a href="#main" class="skip-link">Skip to content</a>
 
 <aside class="sidebar" aria-label="Main navigation">
     <div class="sidebar-head">
-        <a href="{{ route('inbox') }}" class="brand" title="{{ config('app.name') }}">
+        <a href="{{ route('dashboard') }}" class="brand" title="{{ config('app.name') }}">
             <span class="brand-mark"><x-icon name="message" /></span>
             <span class="brand-text">{{ config('app.name') }}<small>WHMCS messaging</small></span>
         </a>
@@ -96,7 +101,7 @@
 </aside>
 
 <header class="mobilebar">
-    <a href="{{ route('inbox') }}" class="brand"><span class="brand-mark"><x-icon name="message" /></span> {{ config('app.name') }}</a>
+    <a href="{{ route('dashboard') }}" class="brand"><span class="brand-mark"><x-icon name="message" /></span> {{ config('app.name') }}</a>
     <a href="{{ route('monitoring') }}" class="health health-compact {{ $health === [] ? 'is-ok' : ($healthBad ? 'is-bad' : 'is-warn') }}" title="{{ $health === [] ? 'All systems normal' : count($health).' active alerts' }}"><span class="health-dot" aria-hidden="true"></span><span class="sr-only">{{ $health === [] ? 'All systems normal' : count($health).' active alerts' }}</span></a>
     <form method="POST" action="{{ route('logout') }}" class="inline">
         @csrf
