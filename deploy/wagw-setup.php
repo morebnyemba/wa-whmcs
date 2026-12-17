@@ -656,6 +656,41 @@ function wagw_step_republish()
     return "Web folder refreshed from " . $app . "/current/public\n" . ($notes ? implode("\n", $notes) . "\n" : '') . wagw_self_test_log($app);
 }
 
+/**
+ * Forgotten password: resets a dashboard admin's password in the running release, clears the sign-in lockout and
+ * ends their sessions. Uses AdminAccounts::resetPassword when the release has it, else the same steps by hand.
+ */
+function wagw_step_reset_password()
+{
+    $app = $_SESSION['app_dir'];
+    $email = strtolower(wagw_post('reset_email'));
+    $pass = isset($_POST['reset_pass']) ? (string) $_POST['reset_pass'] : '';
+    $pass2 = isset($_POST['reset_pass2']) ? (string) $_POST['reset_pass2'] : '';
+    $react = !empty($_POST['reset_activate']);
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) { wagw_fail('Enter the admin\'s email address.'); }
+    if (strlen($pass) < 12) { wagw_fail('The new password must be at least 12 characters.'); }
+    if ($pass !== $pass2) { wagw_fail('The new passwords do not match.'); }
+    if (!is_dir($app . '/current')) { wagw_fail('No running release in ' . $app); }
+
+    return wagw_artisan(realpath($app . '/current'), array(), function ($laravel) use ($email, $pass, $react) {
+        $admin = call_user_func(array('App\Domain\Admin\Admin', 'query'))->where('email', $email)->first();
+        if (!$admin) { wagw_fail("No dashboard admin has the email $email."); }
+        $accounts = $laravel->make('App\Domain\Admin\AdminAccounts');
+        if (method_exists($accounts, 'resetPassword')) {
+            $accounts->resetPassword($admin, $pass, $react, 'web-installer');
+        } else {
+            $data = array('password' => $pass);
+            if ($react) { $data['status'] = 'active'; }
+            $accounts->save($data, $admin);
+            \Illuminate\Support\Facades\DB::table('sessions')->where('user_id', $admin->id)->delete();
+            \Illuminate\Support\Facades\RateLimiter::clear('login-lock:' . sha1($email));
+        }
+        $admin = $admin->fresh();
+        return "Password reset for $email. Sign-in lockout cleared; any open sessions were signed out.\n"
+            . ($admin->status === 'active' ? '' : "Note: this account is disabled. Tick \"Also enable the account\" to turn it back on.\n");
+    });
+}
+
 /* ------------------------------------------------------------------ controller */
 
 $flash = null;
@@ -713,6 +748,11 @@ if ($unlocked && $action !== '' && $action !== 'unlock') {
                 case 'prepare': $output = wagw_step_prepare_upgrade(); $step = 'migrate'; break;
                 case 'migrate': $output = wagw_step_migrate(); $step = 'switch'; break;
                 case 'switch': $output = wagw_step_switch(); $step = 'done'; break;
+                case 'reset-password':
+                    $_SESSION['mode'] = 'reset';
+                    $_SESSION['app_dir'] = wagw_post('app_dir', wagw_home() . '/wagw');
+                    if (!file_exists($_SESSION['app_dir'] . '/shared/.env')) { wagw_fail('No install found in ' . $_SESSION['app_dir']); }
+                    $output = wagw_step_reset_password(); $step = 'done'; break;
                 case 'republish':
                     $_SESSION['mode'] = 'upgrade';
                     $_SESSION['app_dir'] = wagw_post('app_dir', wagw_home() . '/wagw');
@@ -792,7 +832,7 @@ ol li{margin-bottom:8px}footer{color:var(--muted);font-size:13px;text-align:cent
 
 <?php if ($done): ?>
   <div class="card">
-    <h2><?= $mode === 'upgrade' ? 'Upgrade complete' : 'Installed' ?></h2>
+    <h2><?= $mode === 'upgrade' ? 'Upgrade complete' : ($mode === 'reset' ? 'Password reset' : 'Installed') ?></h2>
     <?php if ($output): ?><pre><?= h($output) ?></pre><?php endif; ?>
     <p><?= $selfDeleted ? 'This installer and its setup key have been deleted.' : '<strong>Delete wagw-setup.php from the web folder now</strong> (File Manager); it could not delete itself.' ?></p>
     <?php if ($mode === 'install'): ?>
@@ -865,6 +905,21 @@ ol li{margin-bottom:8px}footer{color:var(--muted);font-size:13px;text-align:cent
         <p>Before you continue, create a MySQL database and user in <strong>cPanel &gt; MySQL Databases</strong> and give the user ALL PRIVILEGES on the database.</p>
         <form method="post"><input type="hidden" name="csrf" value="<?= $csrf ?>"><input type="hidden" name="action" value="start-install"><button type="submit">Start the install</button></form>
       <?php endif; ?>
+    </div>
+    <?php endif; ?>
+    <?php if ($installed && wagw_rows_ok($rows)): ?>
+    <div class="card">
+      <h2>Reset an admin's password</h2>
+      <p>For a forgotten dashboard password. It also clears the sign-in lockout after failed attempts and signs that admin out everywhere.</p>
+      <form method="post" autocomplete="off">
+        <input type="hidden" name="csrf" value="<?= $csrf ?>"><input type="hidden" name="action" value="reset-password">
+        <input type="hidden" name="app_dir" value="<?= h(wagw_home() . '/wagw') ?>">
+        <label for="reset_email">Admin email</label><input id="reset_email" name="reset_email" type="email" required>
+        <div class="row"><div><label for="reset_pass">New password <span class="hint">12+ characters</span></label><input id="reset_pass" name="reset_pass" type="password" minlength="12" required autocomplete="new-password"></div>
+        <div><label for="reset_pass2">Repeat new password</label><input id="reset_pass2" name="reset_pass2" type="password" minlength="12" required autocomplete="new-password"></div></div>
+        <label><input type="checkbox" name="reset_activate" value="1" style="width:auto"> Also enable the account if it is disabled</label>
+        <p><button class="secondary" type="submit">Reset password</button></p>
+      </form>
     </div>
     <?php endif; ?>
 

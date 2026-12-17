@@ -4,6 +4,7 @@ namespace App\Domain\Admin;
 
 use App\Domain\Audit\Audit;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -72,6 +73,39 @@ class AdminAccounts
                 'installation_ids' => $installationIds,
                 'sso_installations' => $ssoMappings === null ? null : array_keys(array_filter($ssoMappings)),
             ], admin: $actor);
+
+            return $admin;
+        });
+    }
+
+    /**
+     * Recovery path for a forgotten password (Terminal command or the browser installer, both outside the
+     * dashboard): sets the new password, clears the sign-in lockout for the email and ends the admin's sessions.
+     * With $reactivate a disabled account is enabled again, so a locked-out sole super admin can get back in.
+     */
+    public function resetPassword(Admin $admin, string $password, bool $reactivate = false, string $via = 'cli'): Admin
+    {
+        if (mb_strlen($password) < self::MIN_PASSWORD_LENGTH) {
+            throw ValidationException::withMessages([
+                'password' => 'The password must be at least '.self::MIN_PASSWORD_LENGTH.' characters.',
+            ]);
+        }
+
+        return DB::transaction(function () use ($admin, $password, $reactivate, $via) {
+            $admin->password_hash = $password; // hashed (argon2id) by the model cast
+            $wasDisabled = ! $admin->isActive();
+            if ($reactivate) {
+                $admin->status = Admin::STATUS_ACTIVE;
+            }
+            $admin->save();
+
+            DB::table('sessions')->where('user_id', $admin->id)->delete();
+            RateLimiter::clear('login-lock:'.sha1(mb_strtolower($admin->email)));
+
+            Audit::record('admin_password_reset', $admin, [
+                'via' => $via,
+                'reactivated' => $reactivate && $wasDisabled,
+            ], admin: null);
 
             return $admin;
         });

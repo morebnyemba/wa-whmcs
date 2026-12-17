@@ -224,6 +224,7 @@ release, migrates, switches `current` and keeps the last 3 releases. Roll back w
 
 | Symptom | Fix |
 |---|---|
+| Forgot an admin password | Upload `wagw-setup.php` again, unlock it and use **Reset an admin's password** (also clears the sign-in lockout and signs that admin out). With Terminal: `cd ~/wagw/current && php artisan wagw:admin:password you@example.com` (add `--activate` for a disabled account). There is no emailed reset link by design. |
 | `no PHP 8.3+ CLI found` | cPanel > MultiPHP Manager: set PHP 8.3+; re-run with `--php=/opt/cpanel/ea-php83/root/usr/bin/php` |
 | `missing PHP extensions` | cPanel > Select PHP Version > Extensions (tick them), or ask the host |
 | `cannot connect to the database` | the user must be added to the database with ALL PRIVILEGES; use the full prefixed names |
