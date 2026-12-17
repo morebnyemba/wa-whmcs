@@ -70,11 +70,15 @@ function wagw_read_key($path)
 /** Returns array(key path or null, list of errors). Every write is read back, so a failure is never silent. */
 function wagw_ensure_key()
 {
-    foreach (wagw_key_candidates() as $p) {
-        if (is_file($p) && wagw_read_key($p) !== null) { return array($p, array()); }
-    }
+    // Use the first location that holds a key or can be written. A later location is only used when the earlier
+    // ones fail, and stale keys there are removed, so an old key elsewhere (e.g. in a CageFS home) is never reused.
     $errors = array();
-    foreach (wagw_key_candidates() as $p) {
+    $cands = wagw_key_candidates();
+    foreach ($cands as $i => $p) {
+        if (is_file($p) && wagw_read_key($p) !== null) {
+            foreach (array_slice($cands, $i + 1) as $stale) { if (is_file($stale)) { @unlink($stale); } }
+            return array($p, array());
+        }
         $key = bin2hex(random_bytes(16));
         $isPhp = substr($p, -4) === '.php';
         $body = $isPhp ? "<?php http_response_code(404); exit; ?>\n" . $key . "\n" : $key . "\n";
@@ -85,6 +89,7 @@ function wagw_ensure_key()
         umask($old);
         if ($ok !== false && wagw_read_key($p) === $key) {
             @chmod($p, $isPhp ? 0644 : 0600);
+            foreach (array_slice($cands, $i + 1) as $stale) { if (is_file($stale)) { @unlink($stale); } }
             return array($p, array());
         }
         $errors[] = $p . ': ' . ($e ? $e['message'] : 'not written');
