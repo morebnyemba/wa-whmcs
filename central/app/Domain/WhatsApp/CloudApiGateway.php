@@ -222,6 +222,31 @@ class CloudApiGateway implements WhatsAppGateway
         return array_values(array_filter((array) ($json['data'] ?? []), 'is_array'));
     }
 
+    public function subscribedApps(string $wabaId): array
+    {
+        $json = $this->call(fn () => $this->http($this->sendTimeout)->get($this->path($wabaId, 'subscribed_apps')));
+
+        return array_values(array_filter((array) ($json['data'] ?? []), 'is_array'));
+    }
+
+    public function subscribeApp(string $wabaId): bool
+    {
+        $json = $this->call(fn () => $this->http($this->sendTimeout)->post($this->path($wabaId, 'subscribed_apps')));
+
+        return (bool) ($json['success'] ?? true);
+    }
+
+    public function registerNumber(string $phoneNumberId, string $pin): bool
+    {
+        $json = $this->call(fn () => $this->http($this->sendTimeout)->post($this->path($phoneNumberId, 'register'), [
+            'messaging_product' => 'whatsapp',
+            'pin' => $pin,
+        ]));
+
+        // Meta documents no success body for register; an error response raises GatewayException in call().
+        return (bool) ($json['success'] ?? true);
+    }
+
     /**
      * @param  array<string, mixed>  $typed  the type-specific part of the payload
      */

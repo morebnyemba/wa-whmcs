@@ -16,7 +16,7 @@ class RedactSensitiveData implements ProcessorInterface
         'body', 'text', 'caption', 'message_body', 'template_params',
         'token', 'access_token', 'verify_token', 'secret', 'app_secret', 'signing_secret', 'sso_secret',
         'password', 'passphrase', 'authorization', 'signature', 'x-hub-signature-256', 'x-wagw-signature',
-        'api_secret', 'api_key', 'cookie', 'set-cookie',
+        'api_secret', 'api_key', 'cookie', 'set-cookie', 'pin',
     ];
 
     public const REDACTED = '[redacted]';

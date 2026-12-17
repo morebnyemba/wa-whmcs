@@ -70,6 +70,12 @@ Route::middleware(['auth', 'can:manage-settings'])->group(function () {
     Route::post('/settings/whatsapp/verify-token', [WhatsappController::class, 'verifyToken'])->middleware('throttle:10,1')->name('settings.whatsapp.verify-token');
     Route::post('/settings/whatsapp/test', [WhatsappController::class, 'test'])->middleware('throttle:10,1')->name('settings.whatsapp.test');
     Route::post('/settings/whatsapp/numbers', [WhatsappController::class, 'addNumber'])->middleware('throttle:20,1')->name('settings.whatsapp.numbers');
+    Route::post('/settings/whatsapp/webhook-check', [WhatsappController::class, 'webhookCheck'])->middleware('throttle:10,1')->name('settings.whatsapp.webhook-check');
+    Route::post('/settings/whatsapp/subscription', [WhatsappController::class, 'subscription'])->middleware('throttle:10,1')->name('settings.whatsapp.subscription');
+    Route::post('/settings/whatsapp/subscribe', [WhatsappController::class, 'subscribe'])->middleware('throttle:5,1')->name('settings.whatsapp.subscribe');
+    // Meta allows 10 registrations per number per 72 h; the throttle keeps a mistyped PIN from burning them.
+    Route::post('/settings/whatsapp/numbers/{number}/register', [WhatsappController::class, 'register'])
+        ->whereNumber('number')->middleware('throttle:3,1')->name('settings.whatsapp.register');
 });
 
 // T-11: synced Meta templates, sync now, parameter maps (super_admin).

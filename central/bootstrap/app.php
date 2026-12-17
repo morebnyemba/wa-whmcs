@@ -27,6 +27,9 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->validateCsrfTokens(except: ['webhooks/*']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // Never keep secrets as "old input" in the session when a form fails validation (§14, ADR-013).
+        $exceptions->dontFlash(['current_password', 'password', 'password_confirmation', 'pin',
+            'access_token', 'app_secret', 'verify_token', 'api_secret', 'signing_secret', 'sso_secret']);
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->is('webhooks/*') || $request->expectsJson(),
         );

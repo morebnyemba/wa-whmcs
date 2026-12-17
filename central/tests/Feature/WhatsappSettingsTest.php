@@ -125,6 +125,68 @@ class WhatsappSettingsTest extends TestCase
             ->assertSee('Enter the access token and the WhatsApp Business Account ID first.');
     }
 
+    public function test_subscription_check_and_subscribe_this_app(): void
+    {
+        $admin = $this->admin();
+        $this->actingAs($admin)->post('/settings/whatsapp', ['access_token' => self::TOKEN, 'waba_id' => '100000000000001']);
+        $this->app->instance(WhatsAppGateway::class, new FakeGateway);
+
+        $this->actingAs($admin)->post('/settings/whatsapp/subscription')->assertOk()->assertSee('No app is subscribed');
+        $this->actingAs($admin)->post('/settings/whatsapp/subscribe')->assertOk()
+            ->assertSee('This app is now subscribed')->assertSee('Subscribed: WhatsApp Gateway.');
+        $this->assertSame(1, AuditLog::query()->where('action', 'meta_app_subscribed')->count());
+    }
+
+    public function test_a_number_is_registered_with_its_pin_which_is_never_stored(): void
+    {
+        $admin = $this->admin();
+        $fake = (new FakeGateway)->setPhoneNumbers('100000000000001', [['id' => '200000000000001', 'display_phone_number' => '+263 77 000 0000']]);
+        $this->app->instance(WhatsAppGateway::class, $fake);
+        $number = WhatsappNumber::query()->create(['phone_number_id' => '200000000000001', 'display_phone_number' => '+263 77 000 0000',
+            'waba_id' => '100000000000001', 'label' => 'Support', 'status' => 'active']);
+
+        $this->actingAs($admin)->post('/settings/whatsapp/numbers/'.$number->id.'/register', ['pin' => '12a'])->assertOk()->assertSee('The PIN is 6 digits.');
+        $this->assertSame([], $fake->registered);
+
+        $this->actingAs($admin)->post('/settings/whatsapp/numbers/'.$number->id.'/register', ['pin' => '482913'])->assertOk()
+            ->assertSee('is registered with the Cloud API');
+        $this->assertSame(['200000000000001' => '482913'], $fake->registered);
+        $audit = AuditLog::query()->where('action', 'meta_number_registered')->first();
+        $this->assertNotNull($audit);
+        $this->assertStringNotContainsString('482913', json_encode($audit->meta));
+        $this->assertNull(session()->getOldInput('pin'));
+    }
+
+    public function test_webhook_self_test_passes_when_the_app_answers(): void
+    {
+        config(['wagw.meta.verify_token' => 'verify-token-for-tests-123']);
+        $url = route('webhooks.meta.verify');
+        Http::fake(function ($request) {
+            if ($request->method() === 'GET') {
+                parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $q);
+                $this->assertSame('facebookexternalua', $request->header('User-Agent')[0]);
+
+                return Http::response($q['hub_challenge'] ?? $q['hub.challenge'] ?? '', 200);
+            }
+
+            return Http::response(['error' => 'invalid_signature'], 401);
+        });
+
+        $this->actingAs($this->admin())->post('/settings/whatsapp/webhook-check')->assertOk()
+            ->assertSee('The app answered with the challenge')->assertSee('rejected the missing signature')
+            ->assertDontSee('Your hosting is blocking Meta');
+        $this->assertStringStartsWith($url, (string) Http::recorded()[0][0]->url());
+    }
+
+    public function test_webhook_self_test_reports_a_bot_check_in_front_of_the_app(): void
+    {
+        config(['wagw.meta.verify_token' => 'verify-token-for-tests-123']);
+        Http::fake(['*' => Http::response('<!DOCTYPE html><html><head><title>One moment, please...</title></head><body></body></html>', 200)]);
+
+        $this->actingAs($this->admin())->post('/settings/whatsapp/webhook-check')->assertOk()
+            ->assertSee('Your hosting is blocking Meta')->assertSee('One moment, please...')->assertSee('/webhooks/meta');
+    }
+
     private function admin(string $role = 'super_admin'): Admin
     {
         return Admin::create(['email' => $role.Str::random(6).'@example.test', 'name' => 'Owner', 'role' => $role, 'status' => 'active']);

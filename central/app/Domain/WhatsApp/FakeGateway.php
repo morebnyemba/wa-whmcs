@@ -36,6 +36,12 @@ class FakeGateway implements WhatsAppGateway
 
     private int $counter = 0;
 
+    /** @var array<string, list<array<string, mixed>>> WABA id => subscribed apps */
+    private array $subscribed = [];
+
+    /** @var array<string, string> phone number id => PIN it was registered with (tests only) */
+    public array $registered = [];
+
     public function __construct(private readonly ErrorClassifier $classifier = new ErrorClassifier) {}
 
     // ---- configuration -------------------------------------------------------------------
@@ -194,6 +200,30 @@ class FakeGateway implements WhatsAppGateway
         $this->nextCall();
 
         return $this->phoneNumbers[$wabaId] ?? [];
+    }
+
+    public function subscribedApps(string $wabaId): array
+    {
+        $this->nextCall();
+
+        return $this->subscribed[$wabaId] ?? [];
+    }
+
+    public function subscribeApp(string $wabaId): bool
+    {
+        $this->nextCall();
+        $this->subscribed[$wabaId] = [['whatsapp_business_api_data' => ['id' => '900000000000001', 'name' => 'WhatsApp Gateway']]];
+
+        return true;
+    }
+
+    public function registerNumber(string $phoneNumberId, string $pin): bool
+    {
+        $this->nextCall();
+        $this->phoneInfo($phoneNumberId); // unknown ids fail like Meta does
+        $this->registered[$phoneNumberId] = $pin;
+
+        return true;
     }
 
     // ---- assertions ----------------------------------------------------------------------

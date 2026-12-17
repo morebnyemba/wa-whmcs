@@ -41,6 +41,10 @@
         </div>
     @endif
 
+    @if ($result)
+        <div class="{{ $result['ok'] ? 'notice' : 'alert' }}" role="status"><x-icon :name="$result['ok'] ? 'check-circle' : 'x-circle'" /><div>{{ $result['message'] }}</div></div>
+    @endif
+
     @if ($test)
         <div class="{{ $test['ok'] ? 'notice' : 'alert' }}" role="status"><x-icon :name="$test['ok'] ? 'check-circle' : 'x-circle'" /><div>{{ $test['message'] }}</div></div>
     @endif
@@ -77,33 +81,83 @@
         </form>
     </section>
 
-    <div class="dash-grid wa-grid">
-        <section class="card" aria-labelledby="hook-h">
-            <div class="card-body">
-                <div class="section-head"><h2 id="hook-h"><x-icon name="link" /> Webhook</h2></div>
-                <dl class="kv kv-flush">
-                    <div><dt>Callback URL</dt><dd><code>{{ $webhookUrl }}</code></dd></div>
-                    <div><dt>Verify token</dt><dd>{{ $sourceText($status['verify_token']) }}</dd></div>
-                    <div><dt>Subscribe to</dt><dd><code>messages</code> and <code>message_template_status_update</code></dd></div>
-                </dl>
-                <form method="POST" action="{{ route('settings.whatsapp.verify-token') }}" class="inline">
-                    @csrf
-                    <button type="submit" class="secondary"><x-icon name="rotate" /> Generate a new verify token</button>
-                </form>
-                <p class="hint">After generating one, update it in Meta straight away: Meta's next webhook check uses it.</p>
-            </div>
-        </section>
-        <section class="card" aria-labelledby="test-h">
-            <div class="card-body">
-                <div class="section-head"><h2 id="test-h"><x-icon name="activity" /> Test the connection</h2></div>
-                <p class="muted">Asks Meta for the phone numbers on the account with the saved token, and lists them below so you can add them.</p>
-                <form method="POST" action="{{ route('settings.whatsapp.test') }}" class="inline">
-                    @csrf
-                    <button type="submit"><x-icon name="refresh" /> Test and list numbers</button>
-                </form>
-            </div>
-        </section>
-    </div>
+    <section class="section" aria-labelledby="connect-h">
+        <div class="section-head"><h2 id="connect-h"><x-icon name="zap" /> Register and connect</h2>
+            <p>Meta only delivers messages when all four steps are green. Work through them in order.</p></div>
+        <div class="steps-grid">
+            <article class="card step-card">
+                <div class="card-body">
+                    <p class="step-no">Step 1</p>
+                    <h3><x-icon name="key" /> Credentials</h3>
+                    <p class="muted">{{ $allSet ? 'All four values are set.' : 'Fill in the credentials above and save.' }}</p>
+                    <x-status :value="$allSet ? 'ok' : 'missing'" :label="$allSet ? 'Done' : 'To do'" />
+                </div>
+            </article>
+
+            <article class="card step-card">
+                <div class="card-body">
+                    <p class="step-no">Step 2</p>
+                    <h3><x-icon name="link" /> Webhook</h3>
+                    <dl class="kv kv-flush">
+                        <div><dt>Callback URL</dt><dd><code>{{ $webhookUrl }}</code></dd></div>
+                        <div><dt>Verify token</dt><dd>{{ $sourceText($status['verify_token']) }}</dd></div>
+                        <div><dt>Subscribe to</dt><dd><code>messages</code>, <code>message_template_status_update</code></dd></div>
+                        <div><dt>Last webhook</dt><dd>{{ $lastWebhookAt ? \Illuminate\Support\Carbon::parse($lastWebhookAt)->diffForHumans() : 'Never received' }}</dd></div>
+                    </dl>
+                    <div class="step-actions">
+                        <form method="POST" action="{{ route('settings.whatsapp.webhook-check') }}" class="inline">@csrf
+                            <button type="submit"><x-icon name="activity" /> Run webhook self-test</button></form>
+                        <form method="POST" action="{{ route('settings.whatsapp.verify-token') }}" class="inline">@csrf
+                            <button type="submit" class="secondary"><x-icon name="rotate" /> New verify token</button></form>
+                    </div>
+                    @if ($webhookCheck)
+                        <ul class="check-list">
+                            @foreach ($webhookCheck['checks'] as $c)
+                                <li class="{{ $c['ok'] ? 'is-ok' : 'is-bad' }}"><x-icon :name="$c['ok'] ? 'check-circle' : 'x-circle'" />
+                                    <div><strong>{{ $c['label'] }}</strong><span>{{ $c['detail'] }}</span></div></li>
+                            @endforeach
+                        </ul>
+                        @if ($webhookCheck['blocked'])
+                            <div class="callout callout-warning"><x-icon name="alert-triangle" /><div>
+                                <strong>Your hosting is blocking Meta.</strong> A firewall or bot check in front of the app answers instead of it,
+                                so Meta's webhooks never arrive. Ask your host to exclude this path from bot protection, CAPTCHA and
+                                “browser verification” challenges, and to allow the user agent <code>facebookexternalua</code>:
+                                <code>{{ parse_url($webhookUrl, PHP_URL_PATH) }}</code> on <code>{{ parse_url($webhookUrl, PHP_URL_HOST) }}</code>
+                                (GET and POST). Then run the self-test again.
+                            </div></div>
+                        @endif
+                    @endif
+                </div>
+            </article>
+
+            <article class="card step-card">
+                <div class="card-body">
+                    <p class="step-no">Step 3</p>
+                    <h3><x-icon name="bell" /> Subscribe the app</h3>
+                    <p class="muted">Meta sends message webhooks only to apps subscribed to the WhatsApp Business Account, even when the callback URL is verified.</p>
+                    @if ($subscription)
+                        <p class="sub-state {{ $subscription['subscribed'] ? 'is-ok' : 'is-bad' }}"><x-icon :name="$subscription['subscribed'] ? 'check-circle' : 'x-circle'" /> {{ $subscription['message'] }}</p>
+                    @endif
+                    <div class="step-actions">
+                        <form method="POST" action="{{ route('settings.whatsapp.subscription') }}" class="inline">@csrf
+                            <button type="submit" class="secondary"><x-icon name="refresh" /> Check</button></form>
+                        <form method="POST" action="{{ route('settings.whatsapp.subscribe') }}" class="inline">@csrf
+                            <button type="submit"><x-icon name="bell" /> Subscribe this app</button></form>
+                    </div>
+                </div>
+            </article>
+
+            <article class="card step-card">
+                <div class="card-body">
+                    <p class="step-no">Step 4</p>
+                    <h3><x-icon name="phone" /> Number</h3>
+                    <p class="muted">List the account's numbers and add yours, then register it with the Cloud API below using its 6-digit PIN.</p>
+                    <form method="POST" action="{{ route('settings.whatsapp.test') }}" class="inline">@csrf
+                        <button type="submit"><x-icon name="refresh" /> Test and list numbers</button></form>
+                </div>
+            </article>
+        </div>
+    </section>
 
     @if ($test && $test['ok'])
         <section class="section" aria-labelledby="remote-h">
@@ -150,7 +204,7 @@
         @else
             <div class="table-wrap">
                 <table class="grid">
-                    <thead><tr><th>Number</th><th>Label</th><th>Used by</th><th>Quality</th><th>Status</th></tr></thead>
+                    <thead><tr><th>Number</th><th>Label</th><th>Used by</th><th>Quality</th><th>Status</th><th>Register with Cloud API</th></tr></thead>
                     <tbody>
                     @foreach ($registered as $num)
                         <tr>
@@ -159,6 +213,14 @@
                             <td>{{ $num->installation_id ? ($installations[$num->installation_id] ?? 'Installation '.$num->installation_id) : 'All installations' }}</td>
                             <td>{{ $num->quality_rating ?? '–' }}</td>
                             <td><x-status :value="$num->status" /></td>
+                            <td>
+                                <form method="POST" action="{{ route('settings.whatsapp.register', $num->id) }}" class="number-add" autocomplete="off">
+                                    @csrf
+                                    <label class="sr-only" for="pin-{{ $num->id }}">6-digit PIN for {{ $num->display_phone_number }}</label>
+                                    <input id="pin-{{ $num->id }}" name="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" minlength="6" required placeholder="6-digit PIN" class="pin-input" autocomplete="off">
+                                    <button type="submit" class="btn-sm secondary">Register</button>
+                                </form>
+                            </td>
                         </tr>
                     @endforeach
                     </tbody>

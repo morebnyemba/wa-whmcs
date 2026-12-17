@@ -57,4 +57,21 @@ interface WhatsAppGateway
      * @return list<array<string, mixed>>
      */
     public function listPhoneNumbers(string $wabaId): array;
+
+    /**
+     * Apps subscribed to the WABA's webhooks (GET /{waba-id}/subscribed_apps). Without this app in the list,
+     * Meta sends no message webhooks for the account even when the callback URL is verified.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function subscribedApps(string $wabaId): array;
+
+    /** Subscribes this app (the token's app) to the WABA's webhooks: POST /{waba-id}/subscribed_apps. */
+    public function subscribeApp(string $wabaId): bool;
+
+    /**
+     * Registers a phone number with the Cloud API: POST /{phone-number-id}/register with the 6-digit two-step
+     * verification PIN (the existing one, or a new one if none is set). Meta allows 10 attempts per 72 h.
+     */
+    public function registerNumber(string $phoneNumberId, string $pin): bool;
 }

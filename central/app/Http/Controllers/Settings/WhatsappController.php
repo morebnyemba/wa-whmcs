@@ -4,9 +4,12 @@ namespace App\Http\Controllers\Settings;
 
 use App\Domain\Admin\Admin;
 use App\Domain\Integrations\Installation;
+use App\Domain\Monitoring\HealthSnapshot;
 use App\Domain\Settings\MetaSettings;
 use App\Domain\WhatsApp\GatewayException;
+use App\Domain\WhatsApp\MetaOnboarding;
 use App\Domain\WhatsApp\NumberRegistry;
+use App\Domain\WhatsApp\WhatsappNumber;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -51,6 +54,36 @@ class WhatsappController extends Controller
         return $this->page($settings, $numbers, test: $settings->testConnection($numbers));
     }
 
+    /** Calls the public webhook URL the way Meta does, to catch firewalls and bot checks in front of the app. */
+    public function webhookCheck(MetaSettings $settings, NumberRegistry $numbers, MetaOnboarding $onboarding): Response
+    {
+        return $this->page($settings, $numbers, extra: ['webhookCheck' => $onboarding->checkWebhook(route('webhooks.meta.verify'))]);
+    }
+
+    public function subscription(MetaSettings $settings, NumberRegistry $numbers, MetaOnboarding $onboarding): Response
+    {
+        return $this->page($settings, $numbers, extra: ['subscription' => $onboarding->subscription()]);
+    }
+
+    public function subscribe(Request $request, MetaSettings $settings, NumberRegistry $numbers, MetaOnboarding $onboarding): Response
+    {
+        /** @var Admin $admin */
+        $admin = $request->user();
+        $result = $onboarding->subscribe($admin);
+
+        return $this->page($settings, $numbers, extra: ['subscription' => $result['ok'] ? $onboarding->subscription() : null, 'result' => $result]);
+    }
+
+    public function register(Request $request, WhatsappNumber $number, MetaSettings $settings, NumberRegistry $numbers, MetaOnboarding $onboarding): Response
+    {
+        /** @var Admin $admin */
+        $admin = $request->user();
+        // The PIN goes straight to Meta: it is not validated into the session, stored or logged.
+        $pin = preg_replace('/\D/', '', (string) $request->input('pin', ''));
+
+        return $this->page($settings, $numbers, extra: ['result' => $onboarding->register($number, $pin, $admin)]);
+    }
+
     public function addNumber(Request $request, NumberRegistry $numbers): RedirectResponse
     {
         $data = $request->validate([
@@ -77,9 +110,13 @@ class WhatsappController extends Controller
     /**
      * @param  array{ok: bool, message: string, numbers: list<array<string, mixed>>}|null  $test
      */
-    private function page(MetaSettings $settings, NumberRegistry $numbers, ?string $revealedToken = null, ?array $test = null): Response
+    private function page(MetaSettings $settings, NumberRegistry $numbers, ?string $revealedToken = null, ?array $test = null, array $extra = []): Response
     {
-        return response()->view('settings.whatsapp', [
+        return response()->view('settings.whatsapp', $extra + [
+            'webhookCheck' => null,
+            'subscription' => null,
+            'result' => null,
+            'lastWebhookAt' => HealthSnapshot::current()['webhooks']['last_received_at'] ?? null,
             'status' => $settings->status(),
             'registered' => $numbers->registered(),
             'installations' => Installation::query()->orderBy('id')->pluck('name', 'id'),

@@ -161,6 +161,14 @@ In Meta Business Suite / developers.facebook.com:
    token, **Verify and save**, and subscribe to **messages** and **message_template_status_update**.
 5. Click **Test and list numbers**, then **Add** next to your number (shared by all installations, or only one).
    This replaces `php artisan wagw:number:add`.
+6. Under **Register and connect**: **Subscribe this app** (step 3; without it Meta sends no message webhooks),
+   enter the number's 6-digit PIN and click **Register** (registers it with the Cloud API; if the number already
+   has two-step verification, use that PIN), then **Run webhook self-test** (step 2).
+
+If the self-test says your hosting is blocking Meta (a "One moment, please…" or "verifying your browser" page, or a
+403 that isn't from the app), ask your host to exclude `/webhooks/meta` on this subdomain from bot protection,
+CAPTCHA and browser-verification challenges for GET and POST, and to allow the `facebookexternalua` user agent.
+Webhooks cannot arrive until they do.
 
 You can still put the same values in `~/wagw/shared/.env` instead (`WAGW_META_ACCESS_TOKEN`, `WAGW_META_APP_SECRET`,
 `WAGW_META_VERIFY_TOKEN`, `WAGW_META_WABA_ID`, then `php artisan config:cache`); the page shows where each value
