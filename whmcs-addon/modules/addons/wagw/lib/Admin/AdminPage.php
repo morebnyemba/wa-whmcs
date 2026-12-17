@@ -173,6 +173,15 @@ final class AdminPage
         $requestId = $response->requestId();
         $suffix = $requestId !== null ? ' (request ID '.$requestId.')' : '';
 
+        $page = $response->interceptedBy();
+        if ($page !== null) {
+            return ['ok' => false, 'code' => $code, 'title' => 'Blocked by the dashboard\'s hosting',
+                'detail' => 'A web page'.($page !== '' ? ' ("'.$page.'")' : '').' answered instead of the central app, so a firewall or bot'
+                    .' protection on the dashboard\'s hosting is intercepting this WHMCS server\'s calls. Ask the host to exclude'
+                    .' /api/v1/ (and /webhooks/meta) on the dashboard subdomain from bot protection and browser-verification'
+                    .' challenges. Until then events are retried and the heartbeat cannot arrive.'];
+        }
+
         $result = match ($code) {
             'network_error' => ['Could not reach the central app', 'Check the Central URL, DNS, the firewall and the TLS certificate. Details: '.$message],
             'unknown_installation' => ['Unknown installation ID', 'The central app does not recognise this Installation ID. Copy it again from Settings > Installations.'],

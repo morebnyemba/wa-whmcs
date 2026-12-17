@@ -76,8 +76,29 @@ final class Response
             return $this->transportError;
         }
         $message = $this->get('error.message');
+        if (is_string($message) && $message !== '') {
+            return $message;
+        }
+        $page = $this->interceptedBy();
+        if ($page !== null) {
+            return 'HTTP '.$this->status.': a web page'.($page !== '' ? ' ("'.$page.'")' : '').' answered instead of the central app'
+                .' (hosting bot protection?). Ask the dashboard host to exclude /api/v1/ from browser-verification challenges.';
+        }
 
-        return is_string($message) && $message !== '' ? $message : 'HTTP '.$this->status;
+        return 'HTTP '.$this->status;
+    }
+
+    /**
+     * A web page answered instead of the central app: typically the dashboard host's bot protection
+     * ("One moment, please...") intercepting server-to-server API calls. Returns the page title, or '' if none.
+     */
+    public function interceptedBy(): ?string
+    {
+        if ($this->json !== null || (stripos($this->body, '<html') === false && stripos($this->body, '<!doctype') === false)) {
+            return null;
+        }
+
+        return preg_match('/<title>(.*?)<\/title>/is', $this->body, $m) ? trim(strip_tags($m[1])) : '';
     }
 
     public function requestId(): ?string

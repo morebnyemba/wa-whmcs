@@ -106,7 +106,7 @@
                     </dl>
                     <div class="step-actions">
                         <form method="POST" action="{{ route('settings.whatsapp.webhook-check') }}" class="inline">@csrf
-                            <button type="submit"><x-icon name="activity" /> Run webhook self-test</button></form>
+                            <button type="submit"><x-icon name="activity" /> Run connection self-test</button></form>
                         <form method="POST" action="{{ route('settings.whatsapp.verify-token') }}" class="inline">@csrf
                             <button type="submit" class="secondary"><x-icon name="rotate" /> New verify token</button></form>
                     </div>
@@ -119,11 +119,11 @@
                         </ul>
                         @if ($webhookCheck['blocked'])
                             <div class="callout callout-warning"><x-icon name="alert-triangle" /><div>
-                                <strong>Your hosting is blocking Meta.</strong> A firewall or bot check in front of the app answers instead of it,
-                                so Meta's webhooks never arrive. Ask your host to exclude this path from bot protection, CAPTCHA and
-                                “browser verification” challenges, and to allow the user agent <code>facebookexternalua</code>:
-                                <code>{{ parse_url($webhookUrl, PHP_URL_PATH) }}</code> on <code>{{ parse_url($webhookUrl, PHP_URL_HOST) }}</code>
-                                (GET and POST). Then run the self-test again.
+                                <strong>Your hosting is blocking calls to the app.</strong> A firewall or bot check in front of the app answers
+                                instead of it, so Meta's webhooks and the WHMCS addon's events and heartbeat don't arrive (events are retried, not lost).
+                                Ask your host to exclude these paths on <code>{{ parse_url($webhookUrl, PHP_URL_HOST) }}</code> from bot protection,
+                                CAPTCHA and “browser verification” challenges, for GET and POST: <code>{{ parse_url($webhookUrl, PHP_URL_PATH) }}</code>
+                                and <code>/api/v1/</code>, and to allow the user agent <code>facebookexternalua</code>. Then run the self-test again.
                             </div></div>
                         @endif
                     @endif

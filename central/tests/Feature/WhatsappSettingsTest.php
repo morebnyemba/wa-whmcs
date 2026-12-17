@@ -162,6 +162,9 @@ class WhatsappSettingsTest extends TestCase
         config(['wagw.meta.verify_token' => 'verify-token-for-tests-123']);
         $url = route('webhooks.meta.verify');
         Http::fake(function ($request) {
+            if (str_contains($request->url(), '/api/v1/')) {
+                return Http::response(['error' => ['code' => 'invalid_signature']], 401);
+            }
             if ($request->method() === 'GET') {
                 parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $q);
                 $this->assertSame('facebookexternalua', $request->header('User-Agent')[0]);
@@ -174,7 +177,8 @@ class WhatsappSettingsTest extends TestCase
 
         $this->actingAs($this->admin())->post('/settings/whatsapp/webhook-check')->assertOk()
             ->assertSee('The app answered with the challenge')->assertSee('rejected the missing signature')
-            ->assertDontSee('Your hosting is blocking Meta');
+            ->assertSee('asked for the addon')
+            ->assertDontSee('Your hosting is blocking calls to the app');
         $this->assertStringStartsWith($url, (string) Http::recorded()[0][0]->url());
     }
 
@@ -184,7 +188,7 @@ class WhatsappSettingsTest extends TestCase
         Http::fake(['*' => Http::response('<!DOCTYPE html><html><head><title>One moment, please...</title></head><body></body></html>', 200)]);
 
         $this->actingAs($this->admin())->post('/settings/whatsapp/webhook-check')->assertOk()
-            ->assertSee('Your hosting is blocking Meta')->assertSee('One moment, please...')->assertSee('/webhooks/meta');
+            ->assertSee('Your hosting is blocking calls to the app')->assertSee('One moment, please...')->assertSee('/webhooks/meta')->assertSee('/api/v1/');
     }
 
     private function admin(string $role = 'super_admin'): Admin

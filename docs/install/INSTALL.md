@@ -166,9 +166,10 @@ In Meta Business Suite / developers.facebook.com:
    has two-step verification, use that PIN), then **Run webhook self-test** (step 2).
 
 If the self-test says your hosting is blocking Meta (a "One moment, please…" or "verifying your browser" page, or a
-403 that isn't from the app), ask your host to exclude `/webhooks/meta` on this subdomain from bot protection,
-CAPTCHA and browser-verification challenges for GET and POST, and to allow the `facebookexternalua` user agent.
-Webhooks cannot arrive until they do.
+403 that isn't from the app), ask your host to exclude `/webhooks/meta` **and `/api/v1/`** on this subdomain from bot
+protection, CAPTCHA and browser-verification challenges for GET and POST, and to allow the `facebookexternalua` user
+agent. Until they do, Meta's webhooks don't arrive and the WHMCS addon's events and heartbeat are intercepted (events
+are retried, not lost; the installation's heartbeat shows "never").
 
 You can still put the same values in `~/wagw/shared/.env` instead (`WAGW_META_ACCESS_TOKEN`, `WAGW_META_APP_SECRET`,
 `WAGW_META_VERIFY_TOKEN`, `WAGW_META_WABA_ID`, then `php artisan config:cache`); the page shows where each value

@@ -94,4 +94,22 @@ final class ClientTest extends WhmcsTestCase
         $this->assertSame('invalid_response', (new Response(200, 'not json'))->errorCode());
         $this->assertNull((new Response(200, '{"ok":true}'))->errorCode());
     }
+
+    public function test_a_hosting_challenge_page_is_recognised_and_explained(): void
+    {
+        $page = new Response(200, '<!DOCTYPE html><html><head><title>One moment, please...</title></head><body>verifying</body></html>');
+        $this->assertFalse($page->ok());
+        $this->assertSame('invalid_response', $page->errorCode());
+        $this->assertSame('One moment, please...', $page->interceptedBy());
+        $this->assertStringContainsString('answered instead of the central app', (string) $page->errorMessage());
+        $this->assertStringContainsString('/api/v1/', (string) $page->errorMessage());
+
+        $explained = \WHMCS\Module\Addon\Wagw\Admin\AdminPage::explainError($page);
+        $this->assertSame("Blocked by the dashboard's hosting", $explained['title']);
+        $this->assertStringContainsString('One moment, please...', $explained['detail']);
+
+        $this->assertNull((new Response(200, '{"ok":true}'))->interceptedBy());
+        $this->assertNull((new Response(200, 'not json'))->interceptedBy());
+        $this->assertSame('central error', (new Response(401, '{"error":{"code":"x","message":"central error"}}'))->errorMessage());
+    }
 }

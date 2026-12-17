@@ -167,3 +167,11 @@ dates and ticket subjects. Never passwords, card data, API keys or ticket messag
 - **Stop sending one kind of message:** disable its rule in the dashboard.
 - **Remove:** remove the cron line, then Deactivate the addon. Its tables stay; drop `mod_wagw_*` by hand only if
   you are sure.
+
+## Heartbeat says "never" or Test Connection says "Blocked by the dashboard's hosting"
+
+The addon sends a heartbeat at the end of each dispatcher run (step 5), so first check that the dispatcher cron runs.
+If it does, the dashboard's hosting is probably intercepting the addon's calls with a bot check ("One moment, please…"):
+Test Connection then says **Blocked by the dashboard's hosting**, and Settings > WhatsApp > **Run connection self-test**
+in the dashboard shows it too. Ask the dashboard's host to exclude `/api/v1/` and `/webhooks/meta` on the dashboard
+subdomain from bot protection and browser-verification challenges. Events are retried meanwhile, not lost.

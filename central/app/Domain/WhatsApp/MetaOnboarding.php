@@ -118,14 +118,22 @@ class MetaOnboarding
             ? 'The app received it and rejected the missing signature, as it should.'
             : ($error ?? $this->describe($status, $body))];
 
+        // The WHMCS addon's calls (events, heartbeat) go to /api/v1 on the same host and can be intercepted the same way.
+        [$status, $body, $error] = $this->fetch('get', url('/api/v1/status'), 'wagw-whmcs-addon/check');
+        $ok = $status === 401 && str_contains($body, '{');
+        $blocked = $blocked || $this->looksBlocked($status, $body, expectJson: true);
+        $checks[] = ['ok' => $ok, 'label' => 'WHMCS addon calls (events and heartbeat, /api/v1)', 'detail' => $ok
+            ? 'The app received it and asked for the addon\'s signature, as it should.'
+            : ($error ?? $this->describe($status, $body))];
+
         return ['ok' => collect($checks)->every(fn ($c) => $c['ok']), 'checks' => $checks, 'blocked' => $blocked];
     }
 
     /** @return array{0: ?int, 1: string, 2: ?string} status, body (first 4 KB), transport error */
-    private function fetch(string $method, string $url): array
+    private function fetch(string $method, string $url, string $userAgent = self::META_USER_AGENT): array
     {
         try {
-            $request = Http::withUserAgent(self::META_USER_AGENT)->accept('*/*')->connectTimeout(5)->timeout(10)->withoutRedirecting();
+            $request = Http::withUserAgent($userAgent)->accept('*/*')->connectTimeout(5)->timeout(10)->withoutRedirecting();
             $response = $method === 'get'
                 ? $request->get($url)
                 : $request->withBody('{"object":"whatsapp_business_account","entry":[]}', 'application/json')->post($url);
