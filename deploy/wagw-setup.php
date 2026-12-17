@@ -57,8 +57,67 @@ function wagw_docroot()
     return rtrim(str_replace('\\', '/', __DIR__), '/');
 }
 
-function wagw_key_file() { return wagw_home() . '/wagw-setup.key'; }
-function wagw_attempts_file() { return wagw_home() . '/wagw-setup.attempts'; }
+/**
+ * Where the setup key may live, in order: the home folder (outside the web root), else this folder as a PHP file
+ * that exits before printing anything (so a browser gets an empty 404, while File Manager shows the key).
+ */
+function wagw_key_candidates() { return array(wagw_home() . '/wagw-setup.key', wagw_docroot() . '/wagw-setup.key.php'); }
+
+function wagw_read_key($path)
+{
+    $s = @file_get_contents($path);
+    if ($s === false) { return null; }
+    $s = trim(preg_replace('/^<\?php.*?\?>/s', '', $s));
+    return preg_match('/^[0-9a-f]{32}$/', $s) ? $s : null;
+}
+
+/** Returns array(key path or null, list of errors). Every write is read back, so a failure is never silent. */
+function wagw_ensure_key()
+{
+    foreach (wagw_key_candidates() as $p) {
+        if (is_file($p) && wagw_read_key($p) !== null) { return array($p, array()); }
+    }
+    $errors = array();
+    foreach (wagw_key_candidates() as $p) {
+        $key = bin2hex(random_bytes(16));
+        $isPhp = substr($p, -4) === '.php';
+        $body = $isPhp ? "<?php http_response_code(404); exit; ?>\n" . $key . "\n" : $key . "\n";
+        $old = umask(077);
+        error_clear_last();
+        $ok = @file_put_contents($p, $body);
+        $e = error_get_last();
+        umask($old);
+        if ($ok !== false && wagw_read_key($p) === $key) {
+            @chmod($p, $isPhp ? 0644 : 0600);
+            return array($p, array());
+        }
+        $errors[] = $p . ': ' . ($e ? $e['message'] : 'not written');
+    }
+    return array(null, $errors);
+}
+
+/** Facts that explain a failed write: which user PHP runs as versus who owns the files, and open_basedir. */
+function wagw_write_diagnostics()
+{
+    $run = function_exists('posix_geteuid') ? posix_geteuid() : null;
+    $runName = ($run !== null && function_exists('posix_getpwuid') && ($pw = @posix_getpwuid($run))) ? $pw['name'] : null;
+    $owner = @fileowner(__FILE__);
+    $ownerName = ($owner !== false && function_exists('posix_getpwuid') && ($pw = @posix_getpwuid($owner))) ? $pw['name'] : null;
+    $out = array();
+    $out[] = 'PHP runs as: ' . ($runName ?: ($run !== null ? 'uid ' . $run : 'unknown')) . '; this file belongs to: ' . ($ownerName ?: ($owner !== false ? 'uid ' . $owner : 'unknown'));
+    if ($run !== null && $owner !== false && $run !== $owner) {
+        $out[] = 'PHP is not running as your cPanel user, so it cannot write to your folders. Ask your host to run PHP as your user (LiteSpeed/LSAPI with suEXEC, or PHP-FPM), or switch the PHP handler in cPanel > MultiPHP Manager.';
+    }
+    $ob = (string) ini_get('open_basedir');
+    if ($ob !== '') { $out[] = 'open_basedir: ' . $ob; }
+    return $out;
+}
+
+function wagw_attempts_file()
+{
+    global $KEY_PATH;
+    return ($KEY_PATH ? dirname($KEY_PATH) : wagw_home()) . '/wagw-setup.attempts';
+}
 
 function wagw_is_https()
 {
@@ -487,12 +546,7 @@ $output = null;
 $installed = file_exists(wagw_app_dir() . '/shared/.env') || file_exists(wagw_home() . '/wagw/shared/.env');
 
 // Setup key: created on the first visit, outside the web root.
-if (!is_file(wagw_key_file())) {
-    $old = umask(077);
-    @file_put_contents(wagw_key_file(), bin2hex(random_bytes(16)) . "\n");
-    umask($old);
-    @chmod(wagw_key_file(), 0600);
-}
+list($KEY_PATH, $KEY_ERRORS) = wagw_ensure_key();
 
 $action = isset($_POST['action']) ? (string) $_POST['action'] : '';
 if ($action !== '' && (!isset($_POST['csrf']) || !hash_equals($_SESSION['csrf'], (string) $_POST['csrf']))) {
@@ -504,13 +558,13 @@ if ($action === 'unlock') {
     $attempts = (int) @file_get_contents(wagw_attempts_file());
     if ($attempts >= WAGW_MAX_KEY_ATTEMPTS) {
         $error = 'Too many wrong keys. Delete wagw-setup.attempts from your home folder (File Manager) to try again.';
-    } elseif (is_file(wagw_key_file()) && hash_equals(trim((string) file_get_contents(wagw_key_file())), wagw_post('key'))) {
+    } elseif ($KEY_PATH !== null && ($k = wagw_read_key($KEY_PATH)) !== null && hash_equals($k, wagw_post('key'))) {
         session_regenerate_id(true);
         $_SESSION['unlocked'] = true;
         @unlink(wagw_attempts_file());
     } else {
         @file_put_contents(wagw_attempts_file(), (string) ($attempts + 1));
-        $error = 'That key does not match the one in wagw-setup.key.';
+        $error = 'That key does not match the one in ' . basename($KEY_PATH) . '.';
     }
 }
 
@@ -560,7 +614,7 @@ if ($done) {
     $cfgUrl = isset($_SESSION['cfg']['url']) ? $_SESSION['cfg']['url'] : null;
     $mode = isset($_SESSION['mode']) ? $_SESSION['mode'] : 'install';
     $appDir = wagw_app_dir();
-    @unlink(wagw_key_file());
+    if ($KEY_PATH) { @unlink($KEY_PATH); }
     @unlink(wagw_home() . '/wagw-setup.lock');
     $selfDeleted = @unlink(__FILE__);
     $_SESSION = array();
@@ -633,13 +687,27 @@ ol li{margin-bottom:8px}footer{color:var(--muted);font-size:13px;text-align:cent
 <?php elseif (!$unlocked): ?>
   <div class="card">
     <h2>Unlock the installer</h2>
-    <p>To prove you control this hosting account, open <strong>cPanel &gt; File Manager</strong>, go to your home folder and open
-      <code><?= h(basename(wagw_key_file())) ?></code> (in <code><?= h(dirname(wagw_key_file())) ?></code>). Paste its contents here.</p>
+    <?php if ($KEY_PATH === null): ?>
+      <div class="msg bad" role="alert">The installer could not create its setup key, so it cannot be unlocked.<?php foreach (array_merge($KEY_ERRORS, wagw_write_diagnostics()) as $line): ?>
+
+<?= h($line) ?><?php endforeach; ?></div>
+      <p>Fix the cause above, then reload this page.</p>
+    <?php elseif (substr($KEY_PATH, -4) === '.php'): ?>
+    <p>To prove you control this hosting account, open <strong>cPanel &gt; File Manager</strong>, go to the folder this installer is in
+      (<code><?= h(dirname($KEY_PATH)) ?></code>) and open <code><?= h(basename($KEY_PATH)) ?></code> with <strong>Edit</strong> or <strong>View</strong>.
+      The key is the line of 32 letters and digits under the first line. Paste it here.
+      <span class="hint">(Your home folder was not writable, so the key is kept here instead; browsers only get an empty page from that file.)</span></p>
+    <?php else: ?>
+    <p>To prove you control this hosting account, open <strong>cPanel &gt; File Manager</strong>, click <strong>Home</strong> (top left) and open
+      <code><?= h(basename($KEY_PATH)) ?></code> (in <code><?= h(dirname($KEY_PATH)) ?></code>). Click <strong>Reload</strong> if you don't see it. Paste its contents here.</p>
+    <?php endif; ?>
+    <?php if ($KEY_PATH !== null): ?>
     <form method="post" autocomplete="off">
       <input type="hidden" name="csrf" value="<?= $csrf ?>"><input type="hidden" name="action" value="unlock">
       <label for="key">Setup key</label><input id="key" name="key" required spellcheck="false" autofocus>
       <p><button type="submit">Unlock</button></p>
     </form>
+    <?php endif; ?>
   </div>
 
 <?php else: ?>
