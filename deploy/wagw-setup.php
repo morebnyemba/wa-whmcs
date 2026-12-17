@@ -1,0 +1,725 @@
+<?php
+/**
+ * WhatsApp Gateway: browser installer and upgrader for the central dashboard (cPanel, no Terminal needed).
+ * Developed by Slyker Tech Web Services (https://slykertech.net).
+ *
+ * 1. Upload this one file to the subdomain's document root (e.g. ~/wagw-central.credible.host/).
+ * 2. Open https://<subdomain>/wagw-setup.php in your browser.
+ * 3. It writes a setup key to your home folder (outside the web root). Open it with cPanel > File Manager and
+ *    paste it in: only someone with access to the hosting account can run the installer.
+ * 4. Follow the steps. The app is installed to ~/wagw (outside the web root, as releases/, shared/, current),
+ *    the web folder gets a small front controller, and this file deletes itself when it is done.
+ *    Upload it again later to upgrade to the newest release.
+ *
+ * Downloads come from the GitHub Releases of WAGW_REPO and are checked against the release's SHA256SUMS.
+ * Written for PHP 7.0+ syntax so an old PHP gets a readable "PHP 8.3+ needed" page instead of a parse error.
+ */
+
+define('WAGW_REPO', 'morebnyemba/wa-whmcs');
+define('WAGW_KEEP_RELEASES', 3);
+define('WAGW_MAX_KEY_ATTEMPTS', 20);
+// Test-only: lets the database name `:sqlite:` make a SQLite trial install. Leave false on a real server.
+define('WAGW_ALLOW_SQLITE', false);
+
+error_reporting(E_ALL);
+ini_set('display_errors', '0');
+@set_time_limit(300);
+@ignore_user_abort(true);
+umask(027);
+
+header('X-Frame-Options: DENY');
+header('X-Content-Type-Options: nosniff');
+header('Referrer-Policy: no-referrer');
+header('Cache-Control: no-store');
+header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+
+/* ------------------------------------------------------------------ paths and session */
+
+function wagw_home()
+{
+    $candidates = array();
+    if (function_exists('posix_getpwuid') && function_exists('posix_geteuid')) {
+        $pw = @posix_getpwuid(posix_geteuid());
+        if (is_array($pw) && !empty($pw['dir'])) { $candidates[] = $pw['dir']; }
+    }
+    if (getenv('HOME')) { $candidates[] = getenv('HOME'); }
+    $docroot = wagw_docroot();
+    if (preg_match('#^(/home\d*/[^/]+)/#', $docroot . '/', $m)) { $candidates[] = $m[1]; }
+    $candidates[] = dirname($docroot);
+    foreach ($candidates as $c) {
+        if ($c !== '' && is_dir($c) && is_writable($c)) { return rtrim(str_replace('\\', '/', $c), '/'); }
+    }
+    return rtrim(str_replace('\\', '/', dirname($docroot)), '/');
+}
+
+function wagw_docroot()
+{
+    return rtrim(str_replace('\\', '/', __DIR__), '/');
+}
+
+function wagw_key_file() { return wagw_home() . '/wagw-setup.key'; }
+function wagw_attempts_file() { return wagw_home() . '/wagw-setup.attempts'; }
+
+function wagw_is_https()
+{
+    if (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') { return true; }
+    return isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower((string) $_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https';
+}
+
+session_name('WAGWSETUP');
+session_set_cookie_params(0, '/', '', wagw_is_https(), true);
+session_start();
+if (empty($_SESSION['csrf'])) { $_SESSION['csrf'] = bin2hex(random_bytes(16)); }
+
+/* ------------------------------------------------------------------ small helpers */
+
+function h($s) { return htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8'); }
+
+function wagw_post($k, $d = '') { return isset($_POST[$k]) ? trim((string) $_POST[$k]) : $d; }
+
+function wagw_app_dir()
+{
+    return isset($_SESSION['app_dir']) ? $_SESSION['app_dir'] : wagw_home() . '/wagw';
+}
+
+function wagw_fail($msg) { throw new RuntimeException($msg); }
+
+function wagw_is_windows() { return DIRECTORY_SEPARATOR === '\\'; }
+
+function wagw_mkdir($dir)
+{
+    if (!is_dir($dir) && !@mkdir($dir, 0750, true) && !is_dir($dir)) { wagw_fail("Cannot create folder $dir"); }
+}
+
+function wagw_rrmdir($dir)
+{
+    // A link (or a Windows junction) is removed itself: never walk into it and delete what it points to.
+    if (is_link($dir) || (wagw_is_windows() && @readlink($dir) !== false)) { if (!@unlink($dir)) { @rmdir($dir); } return; }
+    if (is_file($dir)) { @unlink($dir); return; }
+    if (!is_dir($dir)) { return; }
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
+    foreach ($it as $f) {
+        $p = $f->getPathname();
+        if (is_link($p) || $f->isFile()) { @unlink($p); } else { @rmdir($p); }
+    }
+    @rmdir($dir);
+}
+
+/** Directory link: a symlink; on Windows (local testing only) falls back to a junction. */
+function wagw_link_dir($target, $link)
+{
+    if (@symlink($target, $link)) { return; }
+    if (wagw_is_windows()) {
+        $abs = $target;
+        if (!preg_match('#^([A-Za-z]:|/)#', $abs)) { $abs = dirname($link) . '/' . $target; }
+        @exec('cmd /c mklink /J ' . escapeshellarg(str_replace('/', '\\', $link)) . ' ' . escapeshellarg(str_replace('/', '\\', $abs)), $o, $rc);
+        if (is_dir($link)) { return; }
+    }
+    wagw_fail("Cannot create the link $link -> $target (symlink() disabled or not allowed on this host)");
+}
+
+/** File link: a symlink; on Windows falls back to a hard link. */
+function wagw_link_file($target, $link)
+{
+    if (@symlink($target, $link)) { return; }
+    if (wagw_is_windows() && @link($target, $link)) { return; }
+    wagw_fail("Cannot create the link $link -> $target");
+}
+
+/** Atomically points $app/current at releases/<name>. */
+function wagw_switch_current($app, $name)
+{
+    $tmp = $app . '/current.tmp';
+    wagw_rrmdir($tmp);
+    wagw_link_dir('releases/' . $name, $tmp);
+    if (!@rename($tmp, $app . '/current')) {
+        if (wagw_is_windows()) { wagw_rrmdir($app . '/current'); if (@rename($tmp, $app . '/current')) { return; } }
+        wagw_fail('Cannot switch ' . $app . '/current');
+    }
+}
+
+function wagw_current_release($app)
+{
+    $c = $app . '/current';
+    if (is_link($c)) { return basename((string) readlink($c)); }
+    if (is_dir($c)) { $r = realpath($c); return $r ? basename($r) : null; }
+    return null;
+}
+
+function wagw_http_get($url, $saveTo = null, $accept = 'application/vnd.github+json')
+{
+    if (!function_exists('curl_init')) { wagw_fail('The PHP curl extension is required.'); }
+    $ch = curl_init($url);
+    $fh = null;
+    $opts = array(
+        CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_MAXREDIRS => 5,
+        CURLOPT_CONNECTTIMEOUT => 15,
+        CURLOPT_TIMEOUT => 240,
+        CURLOPT_USERAGENT => 'wagw-setup',
+        CURLOPT_HTTPHEADER => array('Accept: ' . $accept, 'X-GitHub-Api-Version: 2022-11-28'),
+        CURLOPT_FAILONERROR => true,
+    );
+    if (defined('CURLOPT_PROTOCOLS')) { $opts[CURLOPT_PROTOCOLS] = CURLPROTO_HTTPS; $opts[CURLOPT_REDIR_PROTOCOLS] = CURLPROTO_HTTPS; }
+    if ($saveTo !== null) {
+        $fh = fopen($saveTo, 'wb');
+        if (!$fh) { wagw_fail("Cannot write $saveTo"); }
+        $opts[CURLOPT_FILE] = $fh;
+    } else {
+        $opts[CURLOPT_RETURNTRANSFER] = true;
+    }
+    curl_setopt_array($ch, $opts);
+    $res = curl_exec($ch);
+    $err = curl_error($ch);
+    curl_close($ch);
+    if ($fh) { fclose($fh); }
+    if ($res === false) {
+        if ($saveTo !== null) { @unlink($saveTo); }
+        wagw_fail("Download failed: $url ($err)");
+    }
+    return $saveTo !== null ? true : (string) $res;
+}
+
+function wagw_latest_release()
+{
+    if (!empty($_SESSION['release']) && $_SESSION['release']['fetched'] > time() - 600) { return $_SESSION['release']; }
+    $json = json_decode(wagw_http_get('https://api.github.com/repos/' . WAGW_REPO . '/releases/latest'), true);
+    if (!is_array($json) || empty($json['assets'])) { wagw_fail('Could not read the latest release from GitHub.'); }
+    $rel = array('tag' => (string) $json['tag_name'], 'pkg' => null, 'pkg_url' => null, 'sums_url' => null, 'fetched' => time());
+    foreach ($json['assets'] as $a) {
+        if (preg_match('/^wagw-central-[0-9A-Za-z._-]+\.tar\.gz$/', $a['name'])) { $rel['pkg'] = $a['name']; $rel['pkg_url'] = $a['browser_download_url']; }
+        if ($a['name'] === 'SHA256SUMS') { $rel['sums_url'] = $a['browser_download_url']; }
+    }
+    if (!$rel['pkg'] || !$rel['sums_url']) { wagw_fail('The latest release has no central package or no SHA256SUMS; refusing to install an unchecked package.'); }
+    $_SESSION['release'] = $rel;
+    return $rel;
+}
+
+function wagw_env_quote($value)
+{
+    $value = (string) $value;
+    if ($value === '') { return ''; }
+    if (strpos($value, "'") === false) { return "'" . $value . "'"; }
+    return '"' . str_replace(array('\\', '"', '$'), array('\\\\', '\\"', '\\$'), $value) . '"';
+}
+
+function wagw_write_env($example, $target, array $values)
+{
+    if (file_exists($target)) { wagw_fail("$target already exists; refusing to overwrite it."); }
+    $out = array();
+    foreach (file($example, FILE_IGNORE_NEW_LINES) as $line) {
+        if (preg_match('/^([A-Z][A-Z0-9_]*)=/', $line, $m) && array_key_exists($m[1], $values)) {
+            $line = $m[1] . '=' . wagw_env_quote($values[$m[1]]);
+        }
+        $out[] = $line;
+    }
+    $old = umask(077);
+    $ok = file_put_contents($target, implode(PHP_EOL, $out) . PHP_EOL);
+    umask($old);
+    if ($ok === false) { wagw_fail("Cannot write $target"); }
+    @chmod($target, 0600);
+}
+
+/** Boots the Laravel app in $rel and runs artisan commands in-process (no exec() needed). Returns output text. */
+function wagw_artisan($rel, array $commands, $after = null)
+{
+    $prev = getcwd();
+    chdir($rel);
+    require $rel . '/vendor/autoload.php';
+    $app = require $rel . '/bootstrap/app.php';
+    $kernel = $app->make('Illuminate\Contracts\Console\Kernel');
+    $kernel->bootstrap();
+    $log = '';
+    foreach ($commands as $c) {
+        $code = $kernel->call($c[0], isset($c[1]) ? $c[1] : array());
+        $log .= '$ php artisan ' . $c[0] . "\n" . trim($kernel->output()) . "\n";
+        if ($code !== 0 && empty($c[2])) { chdir($prev); wagw_fail("php artisan {$c[0]} failed:\n" . $log); }
+    }
+    if ($after) { $log .= call_user_func($after, $app); }
+    chdir($prev);
+    return $log;
+}
+
+/* ------------------------------------------------------------------ checks */
+
+function wagw_preflight()
+{
+    $rows = array();
+    $add = function ($ok, $label, $detail, $fatal = true) use (&$rows) { $rows[] = array($ok ? 'ok' : ($fatal ? 'fail' : 'warn'), $label, $detail); };
+    $add(PHP_VERSION_ID >= 80300, 'PHP 8.3 or newer', 'running ' . PHP_VERSION . ' (cPanel > MultiPHP Manager to change)');
+    $exts = array('ctype', 'curl', 'dom', 'fileinfo', 'filter', 'hash', 'mbstring', 'openssl', 'pdo', 'session', 'tokenizer', 'xml', 'pdo_mysql', 'phar', 'zlib');
+    $missing = array();
+    foreach ($exts as $e) { if (!extension_loaded($e)) { $missing[] = $e; } }
+    $add(!$missing, 'PHP extensions', $missing ? 'missing: ' . implode(', ', $missing) . ' (cPanel > Select PHP Version / MultiPHP INI)' : 'all present');
+    $add(defined('PASSWORD_ARGON2ID'), 'Argon2id password hashing', defined('PASSWORD_ARGON2ID') ? 'available' : 'PHP was built without Argon2 (ask your host)');
+    $disabled = array_map('trim', explode(',', (string) ini_get('disable_functions')));
+    $add(!in_array('symlink', $disabled, true), 'symlink() allowed', in_array('symlink', $disabled, true) ? 'disabled in php.ini (ask your host to allow it)' : 'yes');
+    $home = wagw_home();
+    $add(is_writable($home), 'Home folder writable', $home);
+    $add(is_writable(wagw_docroot()), 'Web folder writable', wagw_docroot());
+    $mem = (string) ini_get('memory_limit');
+    $bytes = (int) $mem * (stripos($mem, 'G') !== false ? 1073741824 : (stripos($mem, 'M') !== false ? 1048576 : 1));
+    $add($mem === '-1' || $bytes >= 128 * 1048576, 'memory_limit', $mem . ' (128M or more recommended)', false);
+    $add(wagw_is_https(), 'Opened over https', wagw_is_https() ? 'yes' : 'no: the database password will cross the network unencrypted. Run AutoSSL first if you can.', false);
+    $free = @disk_free_space($home);
+    $add($free === false || $free > 200 * 1048576, 'Free disk space', $free === false ? 'unknown' : round($free / 1048576) . ' MB (200 MB needed)');
+    return $rows;
+}
+
+function wagw_rows_ok(array $rows)
+{
+    foreach ($rows as $r) { if ($r[0] === 'fail') { return false; } }
+    return true;
+}
+
+/* ------------------------------------------------------------------ docroot front controller */
+
+function wagw_publish_docroot($app)
+{
+    $doc = wagw_docroot();
+    $pub = $app . '/current/public';
+    $notes = array();
+    if (realpath($doc) === realpath($pub)) { return array('The document root already points at the app.'); }
+
+    // index.php: a tiny shim that runs the real front controller from the current release.
+    $index = $doc . '/index.php';
+    if (is_file($index) && strpos((string) file_get_contents($index), 'wagw-setup front controller') === false) {
+        rename($index, $index . '.before-wagw-' . date('YmdHis'));
+        $notes[] = 'Your old index.php was renamed to index.php.before-wagw-*.';
+    }
+    file_put_contents($index, "<?php\n// WhatsApp Gateway: wagw-setup front controller. The app lives outside the web root, in $app.\n"
+        . "require " . var_export($pub . '/index.php', true) . ";\n");
+
+    // .htaccess: Laravel's rules in a marked block; anything cPanel put there (PHP handler lines) is kept.
+    $ht = $doc . '/.htaccess';
+    $rules = is_file($pub . '/.htaccess') ? trim((string) file_get_contents($pub . '/.htaccess')) : '';
+    $existing = is_file($ht) ? (string) file_get_contents($ht) : '';
+    $existing = preg_replace('/# BEGIN wagw.*?# END wagw\R?/s', '', $existing);
+    file_put_contents($ht, "# BEGIN wagw (written by wagw-setup.php; replaced on upgrade)\n<IfModule mod_rewrite.c>\nRewriteEngine On\n"
+        . "RewriteRule ^wagw-setup\\.key$ - [F,L]\n</IfModule>\n" . $rules . "\n# END wagw\n" . ltrim($existing));
+
+    // Everything else in public/ (assets, favicon, robots.txt) as links that follow `current`.
+    foreach (scandir($pub) as $entry) {
+        if ($entry === '.' || $entry === '..' || $entry === 'index.php' || $entry === '.htaccess') { continue; }
+        $target = $pub . '/' . $entry;
+        $link = $doc . '/' . $entry;
+        if (is_link($link)) { @unlink($link); }
+        if (file_exists($link)) { $notes[] = "Left your existing $entry in place (the app's copy is not linked)."; continue; }
+        if (is_dir($target)) { wagw_link_dir($target, $link); } else { wagw_link_file($target, $link); }
+    }
+    return $notes;
+}
+
+/* ------------------------------------------------------------------ steps */
+
+function wagw_step_configure()
+{
+    $c = array(
+        'url' => rtrim(wagw_post('url'), '/'),
+        'app_dir' => rtrim(str_replace('\\', '/', wagw_post('app_dir')), '/'),
+        'db_host' => wagw_post('db_host', 'localhost'), 'db_port' => wagw_post('db_port', '3306'),
+        'db_name' => wagw_post('db_name'), 'db_user' => wagw_post('db_user'), 'db_pass' => (string) (isset($_POST['db_pass']) ? $_POST['db_pass'] : ''),
+        'admin_name' => wagw_post('admin_name'), 'admin_email' => strtolower(wagw_post('admin_email')),
+        'admin_pass' => (string) (isset($_POST['admin_pass']) ? $_POST['admin_pass'] : ''),
+        'admin_pass2' => (string) (isset($_POST['admin_pass2']) ? $_POST['admin_pass2'] : ''),
+        'alert_email' => strtolower(wagw_post('alert_email')),
+    );
+    $_SESSION['form'] = array_diff_key($c, array('db_pass' => 1, 'admin_pass' => 1, 'admin_pass2' => 1));
+    if (!preg_match('#^https?://[^/\s]+$#', $c['url'])) { wagw_fail('The dashboard URL must look like https://wagw-central.example.com (no path).'); }
+    if ($c['app_dir'] === '' || strpos($c['app_dir'] . '/', wagw_docroot() . '/') === 0 || strpos($c['app_dir'], '/public_html') !== false) {
+        wagw_fail('The app folder must be outside the web root and outside public_html.');
+    }
+    foreach (array('db_name' => 'database name', 'db_user' => 'database user', 'admin_email' => 'admin email') as $k => $label) {
+        if ($c[$k] === '') { wagw_fail("The $label is required."); }
+    }
+    if (!filter_var($c['admin_email'], FILTER_VALIDATE_EMAIL)) { wagw_fail('The admin email is not valid.'); }
+    if ($c['alert_email'] !== '' && !filter_var($c['alert_email'], FILTER_VALIDATE_EMAIL)) { wagw_fail('The alert email is not valid.'); }
+    if (strlen($c['admin_pass']) < 12) { wagw_fail('The admin password must be at least 12 characters.'); }
+    if ($c['admin_pass'] !== $c['admin_pass2']) { wagw_fail('The admin passwords do not match.'); }
+    if (file_exists($c['app_dir'] . '/shared/.env')) { wagw_fail($c['app_dir'] . ' is already installed: use Upgrade instead.'); }
+
+    $c['driver'] = (WAGW_ALLOW_SQLITE && $c['db_name'] === ':sqlite:') ? 'sqlite' : 'mysql';
+    if ($c['driver'] === 'mysql') try {
+        $pdo = new PDO('mysql:host=' . $c['db_host'] . ';port=' . (int) $c['db_port'] . ';dbname=' . $c['db_name'] . ';charset=utf8mb4',
+            $c['db_user'], $c['db_pass'], array(PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_TIMEOUT => 10));
+        $pdo->query('SELECT 1');
+    } catch (Exception $e) {
+        wagw_fail('Cannot connect to the database: check the name, user and password, and that the user has ALL PRIVILEGES on it (cPanel > MySQL Databases).');
+    }
+    $_SESSION['app_dir'] = $c['app_dir'];
+    $_SESSION['cfg'] = $c;
+    $_SESSION['mode'] = 'install';
+    return 'Database connection OK.';
+}
+
+function wagw_step_download()
+{
+    $app = wagw_app_dir();
+    $rel = wagw_latest_release();
+    wagw_mkdir($app . '/downloads');
+    $pkg = $app . '/downloads/' . $rel['pkg'];
+    $sums = $app . '/downloads/SHA256SUMS';
+    wagw_http_get($rel['sums_url'], $sums, 'application/octet-stream');
+    wagw_http_get($rel['pkg_url'], $pkg, 'application/octet-stream');
+    $expected = null;
+    foreach (file($sums, FILE_IGNORE_NEW_LINES) as $line) {
+        if (preg_match('/^([0-9a-fA-F]{64})\s+\*?(\S+)$/', trim($line), $m) && $m[2] === $rel['pkg']) { $expected = strtolower($m[1]); }
+    }
+    if (!$expected) { @unlink($pkg); wagw_fail('SHA256SUMS has no entry for ' . $rel['pkg']); }
+    $got = hash_file('sha256', $pkg);
+    if (!hash_equals($expected, $got)) { @unlink($pkg); wagw_fail('Checksum mismatch for ' . $rel['pkg'] . ': the download was removed. Try again.'); }
+    $_SESSION['pkg'] = $pkg;
+    return $rel['pkg'] . ' (' . $rel['tag'] . ') downloaded, SHA-256 verified.';
+}
+
+function wagw_step_extract()
+{
+    $app = wagw_app_dir();
+    $pkg = $_SESSION['pkg'];
+    $name = date('YmdHis');
+    $tmp = $app . '/releases/.extract-' . $name;
+    wagw_mkdir($app . '/releases');
+    wagw_rrmdir($tmp);
+    wagw_mkdir($tmp);
+    try {
+        $phar = new PharData($pkg);
+        $phar->extractTo($tmp, null, true);
+    } catch (Exception $e) {
+        wagw_rrmdir($tmp);
+        wagw_fail('Could not unpack the package: ' . $e->getMessage());
+    }
+    $root = glob($tmp . '/wagw-central-*', GLOB_ONLYDIR);
+    if (!$root || !is_dir($root[0] . '/central/vendor')) { wagw_rrmdir($tmp); wagw_fail('The package does not contain central/ with its vendor folder.'); }
+    $rel = $app . '/releases/' . $name;
+    if (!@rename($root[0] . '/central', $rel)) { wagw_fail("Cannot move the release into $rel"); }
+    @copy($root[0] . '/VERSION', $rel . '/VERSION');
+    wagw_rrmdir($tmp);
+
+    // shared/: .env and storage survive upgrades; the release links to them.
+    foreach (array('storage/app/media', 'storage/backups', 'storage/logs', 'storage/framework/cache/data', 'storage/framework/sessions', 'storage/framework/views') as $d) {
+        wagw_mkdir($app . '/shared/' . $d);
+    }
+    if ($_SESSION['mode'] === 'install') {
+        $c = $_SESSION['cfg'];
+        if ($c['driver'] === 'sqlite') { touch($app . '/shared/database.sqlite'); }
+        $host = parse_url($c['url'], PHP_URL_HOST);
+        wagw_write_env($rel . '/.env.example', $app . '/shared/.env', array(
+            'APP_KEY' => 'base64:' . base64_encode(random_bytes(32)),
+            'APP_URL' => $c['url'],
+            'DB_CONNECTION' => $c['driver'], 'DB_HOST' => $c['db_host'], 'DB_PORT' => $c['db_port'],
+            'DB_DATABASE' => $c['driver'] === 'sqlite' ? $app . '/shared/database.sqlite' : $c['db_name'], 'DB_USERNAME' => $c['db_user'], 'DB_PASSWORD' => $c['db_pass'],
+            'MAIL_FROM_ADDRESS' => 'no-reply@' . $host,
+            'WAGW_ALERT_EMAIL' => $c['alert_email'] !== '' ? $c['alert_email'] : $c['admin_email'],
+            'WAGW_META_VERIFY_TOKEN' => bin2hex(random_bytes(24)),
+            'WAGW_BACKUP_PASSPHRASE' => bin2hex(random_bytes(32)),
+        ));
+        $_SESSION['cfg']['db_pass'] = null; // now only in shared/.env
+    }
+    @unlink($rel . '/.env');
+    wagw_link_file($app . '/shared/.env', $rel . '/.env');
+    wagw_rrmdir($rel . '/storage');
+    wagw_link_dir($app . '/shared/storage', $rel . '/storage');
+    wagw_mkdir($rel . '/bootstrap/cache');
+    foreach (glob($rel . '/bootstrap/cache/*.php') ?: array() as $f) { @unlink($f); }
+    $_SESSION['rel'] = $name;
+    @unlink($pkg);
+    return "Unpacked to $rel, linked to shared/.env and shared/storage.";
+}
+
+function wagw_step_prepare_upgrade()
+{
+    // Separate request from the migration so only one Laravel app is booted per request.
+    $app = wagw_app_dir();
+    $cur = $app . '/current';
+    if (!is_dir($cur)) { return 'No running release to back up.'; }
+    return wagw_artisan(realpath($cur), array(array('wagw:backup', array(), true), array('down', array('--retry' => 15), true)));
+}
+
+function wagw_step_migrate()
+{
+    $app = wagw_app_dir();
+    $rel = $app . '/releases/' . $_SESSION['rel'];
+    $after = null;
+    if ($_SESSION['mode'] === 'install') {
+        $c = $_SESSION['cfg'];
+        $after = function ($laravel) use ($c) {
+            $accounts = $laravel->make('App\Domain\Admin\AdminAccounts');
+            $admin = $accounts->save(
+                array('email' => $c['admin_email'], 'name' => $c['admin_name'] !== '' ? $c['admin_name'] : strstr($c['admin_email'], '@', true),
+                      'role' => 'super_admin', 'status' => 'active', 'password' => $c['admin_pass']),
+                null,
+                array()
+            );
+            return 'Created super admin ' . $admin->email . "\n";
+        };
+    }
+    $log = wagw_artisan($rel, array(
+        array('migrate', array('--force' => true, '--no-interaction' => true)),
+        array('config:cache'), array('route:cache'), array('view:cache'),
+    ), $after);
+    if (isset($_SESSION['cfg'])) { $_SESSION['cfg']['admin_pass'] = null; $_SESSION['cfg']['admin_pass2'] = null; }
+    return $log;
+}
+
+function wagw_step_switch()
+{
+    $app = wagw_app_dir();
+    wagw_switch_current($app, $_SESSION['rel']);
+    $notes = wagw_publish_docroot($app);
+    $log = "current -> releases/{$_SESSION['rel']}\n";
+    if ($_SESSION['mode'] === 'upgrade') {
+        $log .= wagw_artisan($app . '/releases/' . $_SESSION['rel'], array(array('up', array(), true)));
+        // keep the newest releases; never the current one
+        $all = glob($app . '/releases/*', GLOB_ONLYDIR) ?: array();
+        rsort($all);
+        foreach (array_slice($all, WAGW_KEEP_RELEASES) as $old) {
+            if (basename($old) !== $_SESSION['rel']) { wagw_rrmdir($old); $log .= 'removed old release ' . basename($old) . "\n"; }
+        }
+    }
+    return $log . ($notes ? implode("\n", $notes) . "\n" : '');
+}
+
+/* ------------------------------------------------------------------ controller */
+
+$flash = null;
+$error = null;
+$output = null;
+$installed = file_exists(wagw_app_dir() . '/shared/.env') || file_exists(wagw_home() . '/wagw/shared/.env');
+
+// Setup key: created on the first visit, outside the web root.
+if (!is_file(wagw_key_file())) {
+    $old = umask(077);
+    @file_put_contents(wagw_key_file(), bin2hex(random_bytes(16)) . "\n");
+    umask($old);
+    @chmod(wagw_key_file(), 0600);
+}
+
+$action = isset($_POST['action']) ? (string) $_POST['action'] : '';
+if ($action !== '' && (!isset($_POST['csrf']) || !hash_equals($_SESSION['csrf'], (string) $_POST['csrf']))) {
+    $error = 'The form expired. Please try again.';
+    $action = '';
+}
+
+if ($action === 'unlock') {
+    $attempts = (int) @file_get_contents(wagw_attempts_file());
+    if ($attempts >= WAGW_MAX_KEY_ATTEMPTS) {
+        $error = 'Too many wrong keys. Delete wagw-setup.attempts from your home folder (File Manager) to try again.';
+    } elseif (is_file(wagw_key_file()) && hash_equals(trim((string) file_get_contents(wagw_key_file())), wagw_post('key'))) {
+        session_regenerate_id(true);
+        $_SESSION['unlocked'] = true;
+        @unlink(wagw_attempts_file());
+    } else {
+        @file_put_contents(wagw_attempts_file(), (string) ($attempts + 1));
+        $error = 'That key does not match the one in wagw-setup.key.';
+    }
+}
+
+$unlocked = !empty($_SESSION['unlocked']);
+$step = isset($_SESSION['step']) ? $_SESSION['step'] : 'checks';
+
+$plan = array(
+    'install' => array('configure' => 'Settings', 'download' => 'Download', 'extract' => 'Unpack', 'migrate' => 'Database and admin', 'switch' => 'Go live'),
+    'upgrade' => array('download' => 'Download', 'extract' => 'Unpack', 'prepare' => 'Backup and maintenance mode', 'migrate' => 'Database', 'switch' => 'Go live'),
+);
+
+if ($unlocked && $action !== '' && $action !== 'unlock') {
+    $lock = fopen(wagw_home() . '/wagw-setup.lock', 'c');
+    if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
+        $error = 'Another step is still running. Wait a moment and reload.';
+    } else {
+        try {
+            switch ($action) {
+                case 'start-install': $_SESSION['mode'] = 'install'; $_SESSION['app_dir'] = wagw_home() . '/wagw'; $step = 'configure'; break;
+                case 'start-upgrade':
+                    $_SESSION['mode'] = 'upgrade';
+                    $_SESSION['app_dir'] = wagw_post('app_dir', wagw_home() . '/wagw');
+                    if (!file_exists($_SESSION['app_dir'] . '/shared/.env')) { wagw_fail('No install found in ' . $_SESSION['app_dir']); }
+                    $step = 'download'; break;
+                case 'configure': $flash = wagw_step_configure(); $step = 'download'; break;
+                case 'download': $flash = wagw_step_download(); $step = 'extract'; break;
+                case 'extract': $flash = wagw_step_extract(); $step = $_SESSION['mode'] === 'upgrade' ? 'prepare' : 'migrate'; break;
+                case 'prepare': $output = wagw_step_prepare_upgrade(); $step = 'migrate'; break;
+                case 'migrate': $output = wagw_step_migrate(); $step = 'switch'; break;
+                case 'switch': $output = wagw_step_switch(); $step = 'done'; break;
+                case 'restart': $step = 'checks'; unset($_SESSION['mode'], $_SESSION['rel'], $_SESSION['pkg'], $_SESSION['cfg']); break;
+            }
+        } catch (Throwable $e) {
+            $error = $e->getMessage();
+            if (in_array($action, array('migrate', 'switch'), true) && isset($_SESSION['mode']) && $_SESSION['mode'] === 'upgrade' && is_dir(wagw_app_dir() . '/current')) {
+                try { wagw_artisan(realpath(wagw_app_dir() . '/current'), array(array('up', array(), true))); $error .= "\n\nThe previous release was taken out of maintenance mode again."; } catch (Throwable $e2) {}
+            }
+        }
+        flock($lock, LOCK_UN);
+    }
+    $_SESSION['step'] = $step;
+}
+
+$done = $step === 'done';
+if ($done) {
+    // The installer must not stay reachable: remove the key and this file.
+    $cfgUrl = isset($_SESSION['cfg']['url']) ? $_SESSION['cfg']['url'] : null;
+    $mode = isset($_SESSION['mode']) ? $_SESSION['mode'] : 'install';
+    $appDir = wagw_app_dir();
+    @unlink(wagw_key_file());
+    @unlink(wagw_home() . '/wagw-setup.lock');
+    $selfDeleted = @unlink(__FILE__);
+    $_SESSION = array();
+    session_destroy();
+}
+
+/* ------------------------------------------------------------------ view */
+$f = isset($_SESSION['form']) ? $_SESSION['form'] : array();
+$fv = function ($k, $d = '') use ($f) { return h(isset($f[$k]) ? $f[$k] : $d); };
+$defaultUrl = 'https://' . preg_replace('/[^A-Za-z0-9.:-]/', '', isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : 'localhost');
+$csrf = h(isset($_SESSION['csrf']) ? $_SESSION['csrf'] : '');
+?><!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="author" content="Slyker Tech Web Services">
+<title>WhatsApp Gateway setup</title>
+<style>
+:root{--blue:#1d4ed8;--blue-d:#1e40af;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--bg:#f8fafc;--ok:#15803d;--warn:#b45309;--bad:#b91c1c}
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+.wrap{max-width:760px;margin:0 auto;padding:32px 20px}
+header{display:flex;align-items:center;gap:12px;margin-bottom:24px}
+.logo{width:40px;height:40px;border-radius:10px;background:var(--blue);display:grid;place-items:center;color:#fff;font-weight:700}
+h1{font-size:22px;margin:0}h2{font-size:18px;margin:0 0 12px}.sub{color:var(--muted);margin:0}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:24px;margin-bottom:16px}
+.steps{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:0 0 16px}
+.steps li{font-size:13px;padding:4px 10px;border-radius:999px;background:#eef2ff;color:var(--muted)}
+.steps li.now{background:var(--blue);color:#fff}.steps li.past{background:#dcfce7;color:var(--ok)}
+table{width:100%;border-collapse:collapse;font-size:14px}td{padding:8px 6px;border-top:1px solid var(--line);vertical-align:top}
+.b{display:inline-block;min-width:44px;text-align:center;font-size:12px;font-weight:600;border-radius:6px;padding:2px 6px}
+.b.ok{background:#dcfce7;color:var(--ok)}.b.warn{background:#ffedd5;color:var(--warn)}.b.fail{background:#fee2e2;color:var(--bad)}
+label{display:block;font-weight:600;font-size:14px;margin:14px 0 4px}.hint{font-weight:400;color:var(--muted);font-size:13px}
+input{width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font:inherit}input:focus{outline:3px solid #bfdbfe;border-color:var(--blue)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:560px){.row{grid-template-columns:1fr}}
+fieldset{border:0;padding:0;margin:0 0 8px}legend{font-weight:700;margin-top:12px}
+button{background:var(--blue);color:#fff;border:0;border-radius:8px;padding:11px 18px;font:inherit;font-weight:600;cursor:pointer;min-height:44px}
+button:hover{background:var(--blue-d)}button.secondary{background:#fff;color:var(--blue);border:1px solid var(--blue)}
+.msg{border-radius:8px;padding:12px 14px;margin-bottom:16px;white-space:pre-wrap}.msg.ok{background:#f0fdf4;border:1px solid #bbf7d0}.msg.bad{background:#fef2f2;border:1px solid #fecaca;color:var(--bad)}
+pre{background:#0f172a;color:#e2e8f0;padding:12px;border-radius:8px;overflow:auto;font-size:13px;max-height:320px}
+code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:14px;overflow-wrap:anywhere}
+ol li{margin-bottom:8px}footer{color:var(--muted);font-size:13px;text-align:center;margin-top:24px}footer a{color:var(--blue)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><div class="logo" aria-hidden="true">W</div><div><h1>WhatsApp Gateway setup</h1><p class="sub">Central dashboard installer and upgrader</p></div></header>
+
+<?php if ($error): ?><div class="msg bad" role="alert"><?= h($error) ?></div><?php endif; ?>
+<?php if ($flash): ?><div class="msg ok" role="status"><?= h($flash) ?></div><?php endif; ?>
+
+<?php if ($done): ?>
+  <div class="card">
+    <h2><?= $mode === 'upgrade' ? 'Upgrade complete' : 'Installed' ?></h2>
+    <?php if ($output): ?><pre><?= h($output) ?></pre><?php endif; ?>
+    <p><?= $selfDeleted ? 'This installer and its setup key have been deleted.' : '<strong>Delete wagw-setup.php from the web folder now</strong> (File Manager); it could not delete itself.' ?></p>
+    <?php if ($mode === 'install'): ?>
+    <h2>Next steps</h2>
+    <ol>
+      <li><strong>Cron</strong>: cPanel &gt; Cron Jobs &gt; add, Once Per Minute:<br><code><?= h('cd ' . $appDir . '/current && php artisan schedule:run >/dev/null 2>&1') ?></code><br><span class="hint">If <code>php</code> is not PHP 8.3 there, use the full path, e.g. /opt/cpanel/ea-php83/root/usr/bin/php.</span></li>
+      <li><strong>https</strong>: cPanel &gt; SSL/TLS Status &gt; Run AutoSSL, if not done yet.</li>
+      <li><strong>Sign in</strong> at <a href="<?= h(($cfgUrl ?: $defaultUrl) . '/login') ?>"><?= h(($cfgUrl ?: $defaultUrl) . '/login') ?></a>.</li>
+      <li><strong>Meta</strong>: put WAGW_META_ACCESS_TOKEN, WAGW_META_APP_SECRET and WAGW_META_WABA_ID in <code><?= h($appDir . '/shared/.env') ?></code> (File Manager &gt; Edit). Set the Meta webhook to <code><?= h(($cfgUrl ?: $defaultUrl) . '/webhooks/meta') ?></code> with the WAGW_META_VERIFY_TOKEN from the same file. After editing .env, upload this installer again and run Upgrade, or run <code>php artisan config:cache</code>, so the new values load.</li>
+      <li>Add your WHMCS sites in Settings &gt; Installations, then follow WHMCS_SETUP.md.</li>
+    </ol>
+    <?php endif; ?>
+  </div>
+
+<?php elseif (!$unlocked): ?>
+  <div class="card">
+    <h2>Unlock the installer</h2>
+    <p>To prove you control this hosting account, open <strong>cPanel &gt; File Manager</strong>, go to your home folder and open
+      <code><?= h(basename(wagw_key_file())) ?></code> (in <code><?= h(dirname(wagw_key_file())) ?></code>). Paste its contents here.</p>
+    <form method="post" autocomplete="off">
+      <input type="hidden" name="csrf" value="<?= $csrf ?>"><input type="hidden" name="action" value="unlock">
+      <label for="key">Setup key</label><input id="key" name="key" required spellcheck="false" autofocus>
+      <p><button type="submit">Unlock</button></p>
+    </form>
+  </div>
+
+<?php else: ?>
+  <?php $mode = isset($_SESSION['mode']) ? $_SESSION['mode'] : null; ?>
+  <?php if ($mode): $keys = array_keys($plan[$mode]); $idx = array_search($step, $keys, true); ?>
+    <ol class="steps"><?php foreach ($plan[$mode] as $k => $label): $i = array_search($k, $keys, true); ?>
+      <li class="<?= $k === $step ? 'now' : ($idx !== false && $i < $idx ? 'past' : '') ?>"><?= h($label) ?></li><?php endforeach; ?></ol>
+  <?php endif; ?>
+  <?php if ($output): ?><div class="card"><h2>Output</h2><pre><?= h($output) ?></pre></div><?php endif; ?>
+
+  <?php if ($step === 'checks'): $rows = wagw_preflight(); $rel = null; $relErr = null;
+        try { $rel = wagw_latest_release(); } catch (Throwable $e) { $relErr = $e->getMessage(); } ?>
+    <div class="card">
+      <h2>Server checks</h2>
+      <table><?php foreach ($rows as $r): ?><tr><td><span class="b <?= $r[0] ?>"><?= strtoupper($r[0]) ?></span></td><td><?= h($r[1]) ?></td><td><?= h($r[2]) ?></td></tr><?php endforeach; ?>
+        <tr><td><span class="b <?= $rel ? 'ok' : 'fail' ?>"><?= $rel ? 'OK' : 'FAIL' ?></span></td><td>Latest release</td><td><?= $rel ? h($rel['tag'] . ' (' . $rel['pkg'] . ')') : h($relErr) ?></td></tr>
+      </table>
+    </div>
+    <?php if (wagw_rows_ok($rows) && $rel): ?>
+    <div class="card">
+      <?php if ($installed): $cur = wagw_current_release(wagw_home() . '/wagw'); ?>
+        <h2>Upgrade</h2>
+        <p>An install was found in <code><?= h(wagw_home() . '/wagw') ?></code><?= $cur ? ' (release ' . h($cur) . ')' : '' ?>. Upgrading takes a backup, puts the site in maintenance mode for a minute, runs the database migrations and switches to <?= h($rel['tag']) ?>. Your settings and data are kept.</p>
+        <form method="post"><input type="hidden" name="csrf" value="<?= $csrf ?>"><input type="hidden" name="action" value="start-upgrade">
+          <input type="hidden" name="app_dir" value="<?= h(wagw_home() . '/wagw') ?>"><button type="submit">Upgrade to <?= h($rel['tag']) ?></button></form>
+      <?php else: ?>
+        <h2>Ready to install</h2>
+        <p>Before you continue, create a MySQL database and user in <strong>cPanel &gt; MySQL Databases</strong> and give the user ALL PRIVILEGES on the database.</p>
+        <form method="post"><input type="hidden" name="csrf" value="<?= $csrf ?>"><input type="hidden" name="action" value="start-install"><button type="submit">Start the install</button></form>
+      <?php endif; ?>
+    </div>
+    <?php endif; ?>
+
+  <?php elseif ($step === 'configure'): ?>
+    <div class="card">
+      <h2>Settings</h2>
+      <form method="post" autocomplete="off">
+        <input type="hidden" name="csrf" value="<?= $csrf ?>"><input type="hidden" name="action" value="configure">
+        <label for="url">Dashboard URL <span class="hint">https, no path</span></label>
+        <input id="url" name="url" required value="<?= $fv('url', $defaultUrl) ?>">
+        <label for="app_dir">App folder <span class="hint">outside the web root; releases, settings and storage go here</span></label>
+        <input id="app_dir" name="app_dir" required value="<?= $fv('app_dir', wagw_home() . '/wagw') ?>">
+        <fieldset><legend>Database (from cPanel &gt; MySQL Databases)</legend>
+          <div class="row"><div><label for="db_name">Database name</label><input id="db_name" name="db_name" required value="<?= $fv('db_name') ?>" placeholder="cpuser_wagw"></div>
+          <div><label for="db_user">Database user</label><input id="db_user" name="db_user" required value="<?= $fv('db_user') ?>" placeholder="cpuser_wagw"></div></div>
+          <label for="db_pass">Database password</label><input id="db_pass" name="db_pass" type="password" autocomplete="new-password">
+          <div class="row"><div><label for="db_host">Host</label><input id="db_host" name="db_host" value="<?= $fv('db_host', 'localhost') ?>"></div>
+          <div><label for="db_port">Port</label><input id="db_port" name="db_port" value="<?= $fv('db_port', '3306') ?>" inputmode="numeric"></div></div>
+        </fieldset>
+        <fieldset><legend>First super admin</legend>
+          <div class="row"><div><label for="admin_name">Name</label><input id="admin_name" name="admin_name" value="<?= $fv('admin_name') ?>"></div>
+          <div><label for="admin_email">Email</label><input id="admin_email" name="admin_email" type="email" required value="<?= $fv('admin_email') ?>"></div></div>
+          <div class="row"><div><label for="admin_pass">Password <span class="hint">12+ characters</span></label><input id="admin_pass" name="admin_pass" type="password" minlength="12" required autocomplete="new-password"></div>
+          <div><label for="admin_pass2">Repeat password</label><input id="admin_pass2" name="admin_pass2" type="password" minlength="12" required autocomplete="new-password"></div></div>
+          <label for="alert_email">Alert email <span class="hint">where operational alerts go; defaults to the admin email</span></label>
+          <input id="alert_email" name="alert_email" type="email" value="<?= $fv('alert_email') ?>">
+        </fieldset>
+        <p><button type="submit">Test the database and continue</button></p>
+      </form>
+    </div>
+
+  <?php elseif (isset($plan[$mode][$step])): ?>
+    <?php $text = array(
+        'download' => 'Downloads the latest release from GitHub and checks its SHA-256.',
+        'extract' => $mode === 'install' ? 'Unpacks the release into the app folder and writes the settings file (shared/.env, permissions 600) with generated secrets.' : 'Unpacks the release next to the current one. The site keeps running.',
+        'prepare' => 'Takes a database backup and puts the current site into maintenance mode.',
+        'migrate' => $mode === 'install' ? 'Creates the database tables, caches the configuration and creates your admin account.' : 'Runs the database migrations and caches the configuration.',
+        'switch' => 'Switches the site to the new release and sets up the web folder. This installer then deletes itself.',
+    ); ?>
+    <div class="card">
+      <h2><?= h($plan[$mode][$step]) ?></h2>
+      <p><?= h($text[$step]) ?></p>
+      <form method="post"><input type="hidden" name="csrf" value="<?= $csrf ?>"><input type="hidden" name="action" value="<?= h($step) ?>">
+        <button type="submit"><?= $error ? 'Try again' : 'Continue' ?></button></form>
+      <?php if ($error): ?><form method="post"><input type="hidden" name="csrf" value="<?= $csrf ?>"><input type="hidden" name="action" value="restart"><p><button class="secondary" type="submit">Start over</button></p></form><?php endif; ?>
+    </div>
+  <?php endif; ?>
+<?php endif; ?>
+
+<footer>Developed by <a href="https://slykertech.net" rel="noopener">Slyker Tech Web Services</a></footer>
+</div>
+</body>
+</html>

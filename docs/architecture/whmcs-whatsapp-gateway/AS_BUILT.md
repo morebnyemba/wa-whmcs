@@ -106,3 +106,7 @@ Recorded 2026-12-17 after all 23 tasks were built and reviewed. ARCHITECTURE.md 
 - New `wagw:number:add` registers the Cloud API number (lists the WABA's numbers without an ID); before it there was no way to register a number except SQL.
 - CI job `installer` builds the packages and runs install, upgrade, rollback and a smoke test on Linux with real symlinks.
 - Guides: `docs/install/INSTALL.md` (central) and `docs/install/WHMCS_SETUP.md` (per WHMCS site). `deploy/deploy.sh` no longer passes a non-existent `--label` option to `wagw:backup`.
+
+## Browser installer (2026-12-17)
+
+`deploy/wagw-setup.php` installs and upgrades the central app from a browser, for hosts without Terminal access. It is gated by a random key written to `~/wagw-setup.key` (outside the web root), downloads the latest GitHub Release and verifies it against `SHA256SUMS`, and runs one stage per request to stay within shared-hosting time limits. It keeps the ADR-011 layout (`~/wagw/{releases,shared,current}`) and runs artisan in-process, so no `exec()` is needed. The document root gets a front-controller shim plus links to `current/public` assets, so changing the subdomain's document root is optional. It deletes itself and the key when done. MySQL only; `WAGW_ALLOW_SQLITE` exists for local tests and is `false` in the shipped file.

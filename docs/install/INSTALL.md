@@ -33,7 +33,30 @@ cPanel > **MySQL Databases**:
 
 ## Step 2: Run the installer
 
-### Quickest: the bootstrapper (one command)
+### Easiest: the browser installer (no Terminal needed)
+
+1. Download `wagw-setup.php` from the latest [release](https://github.com/morebnyemba/wa-whmcs/releases/latest).
+2. cPanel > **Domains**: create `wagw-central.credible.host` (its document root can stay as cPanel suggests),
+   then **SSL/TLS Status** > **Run AutoSSL** so the setup page is served over https.
+3. cPanel > **File Manager**: upload `wagw-setup.php` into that subdomain's document root.
+4. Open `https://wagw-central.credible.host/wagw-setup.php`. The first visit writes a setup key to your home folder,
+   `~/wagw-setup.key`, outside the web root. Open it in File Manager and paste it into the page. Only someone with
+   access to the hosting account can run the installer.
+5. Follow the steps: server checks, settings (URL, database from step 1, first admin), download (checked against
+   the release's SHA-256), unpack, database and admin, go live.
+
+The app goes to `~/wagw` (outside the web root, as `releases/`, `shared/`, `current`). The document root gets a small
+`index.php` that runs the app, Laravel's `.htaccess` rules in a marked block (cPanel's own lines are kept), and
+links to the app's `assets/`, `favicon.ico` and `robots.txt`, so step 3 below is optional with this method. An
+existing `index.php` is renamed, not deleted. When it finishes, the installer deletes itself and the setup key,
+and shows the cron line to add in cPanel > **Cron Jobs**.
+
+To upgrade, upload `wagw-setup.php` again and open it: it finds the install and offers **Upgrade** (backup,
+maintenance mode, migrations, switch, previous release kept). If a step fails, the page says why and the site is
+taken out of maintenance mode again. Each step is its own page load, so it fits shared-hosting time limits; the
+unpack step is the longest.
+
+### Or: the bootstrapper (cPanel Terminal, one command)
 
 In cPanel > **Terminal** (or SSH), from your home folder:
 

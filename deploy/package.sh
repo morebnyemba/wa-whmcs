@@ -65,8 +65,8 @@ $PHP_BIN -r '
     }
     $zip->close();' "$STAGE/$ADDON_NAME" "$DIST/$ADDON_NAME.zip"
 
-cp "$HERE/deploy/bootstrap.sh" "$DIST/bootstrap.sh"
-(cd "$DIST" && sha256sum "$CENTRAL_NAME.tar.gz" "$ADDON_NAME.zip" bootstrap.sh > SHA256SUMS)
+cp "$HERE/deploy/bootstrap.sh" "$HERE/deploy/wagw-setup.php" "$DIST/"
+(cd "$DIST" && sha256sum "$CENTRAL_NAME.tar.gz" "$ADDON_NAME.zip" bootstrap.sh wagw-setup.php > SHA256SUMS)
 rm -rf "$STAGE"
 
 echo

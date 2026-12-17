@@ -7,10 +7,12 @@ inbox for replies, across one or more WHMCS installations, on existing cPanel ho
 |---|---|
 | Central dashboard (Laravel) | `central/` |
 | WHMCS addon module | `whmcs-addon/modules/addons/wagw/` |
-| Installer, bootstrapper and packaging | `deploy/install.sh`, `deploy/bootstrap.sh`, `deploy/package.sh` |
+| Installer, bootstrapper and packaging | `deploy/wagw-setup.php` (browser), `deploy/install.sh`, `deploy/bootstrap.sh`, `deploy/package.sh` |
 | Host check | `tools/hostcheck/hostcheck.php` |
 
-**Install the central dashboard** on a cPanel account (cPanel > Terminal):
+**Install the central dashboard** on a cPanel account: upload `wagw-setup.php` from the latest
+[release](https://github.com/morebnyemba/wa-whmcs/releases/latest) to the subdomain and open it in your browser, or
+from cPanel > Terminal:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/morebnyemba/wa-whmcs/main/deploy/bootstrap.sh | bash -s -- \
