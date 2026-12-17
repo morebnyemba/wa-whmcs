@@ -1,0 +1,16 @@
+# cPanel cron entries for the WhatsApp gateway (ARCHITECTURE.md §10.1).
+# Add each in cPanel > Cron Jobs. Replace PHP with the PHP 8.3+ binary that
+# tools/hostcheck/hostcheck.php recommends (e.g. /opt/cpanel/ea-php83/root/usr/bin/php),
+# and CPUSER with the cPanel username. Use the shortest interval the host allows (ideally every minute).
+
+# 1) Central app runner (WHMCS-1 cPanel account). Laravel's scheduler runs wagw:run,
+#    template sync, prune and backup on their own schedules (central/routes/console.php).
+* * * * * cd /home/CPUSER/wagw/current && PHP artisan schedule:run >/dev/null 2>&1
+
+# 2) Addon dispatcher on WHMCS-1 (same account). Path is the WHMCS-1 install root.
+* * * * * PHP /home/CPUSER/public_html/modules/addons/wagw/cron/dispatch.php >/dev/null 2>&1
+
+# 3) Addon dispatcher on WHMCS-2 (added on the WHMCS-2 host's own cron, with its own paths).
+# * * * * * PHP /home/WHMCS2USER/public_html/modules/addons/wagw/cron/dispatch.php >/dev/null 2>&1
+
+# Do NOT add queue:work, supervisor or any long-running process (ADR-003, §14).

@@ -1,0 +1,25 @@
+{
+  "data": [
+    {
+      "id": "3333333333333333",
+      "name": "hello_world",
+      "language": "en_US",
+      "status": "APPROVED",
+      "category": "UTILITY",
+      "components": [
+        { "type": "HEADER", "format": "TEXT", "text": "Hello World" },
+        { "type": "BODY", "text": "Welcome and congratulations!! This message demonstrates your ability to send a WhatsApp message notification from the Cloud API, hosted by Meta." },
+        { "type": "FOOTER", "text": "WhatsApp Business Platform sample message" }
+      ]
+    },
+    {
+      "id": "4444444444444444",
+      "name": "legacy_promo",
+      "language": "en_US",
+      "status": "APPROVED",
+      "category": "SERVICE_LEGACY",
+      "components": [{ "type": "BODY", "text": "Old category" }]
+    }
+  ],
+  "paging": { "cursors": { "before": "QVFIUmJlZDI", "after": "QVFIUmFmdGVyMg" } }
+}

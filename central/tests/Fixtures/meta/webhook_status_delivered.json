@@ -1,0 +1,31 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "100000000000001",
+      "changes": [
+        {
+          "field": "messages",
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": {
+              "display_phone_number": "15550000001",
+              "phone_number_id": "200000000000001"
+            },
+            "statuses": [
+              {
+                "id": "wamid.TEST-OUTBOUND-0001",
+                "status": "delivered",
+                "timestamp": "1765843260",
+                "recipient_id": "15551230001",
+                "biz_opaque_callback_data": "01JTESTUUID0000000000000000",
+                "conversation": { "id": "conv-test-0001", "origin": { "type": "utility" } },
+                "pricing": { "billable": true, "pricing_model": "PMP", "category": "utility", "type": "regular" }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

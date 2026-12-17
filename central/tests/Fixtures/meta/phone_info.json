@@ -1,0 +1,10 @@
+{
+  "id": "109876543210987",
+  "display_phone_number": "+263 77 000 0000",
+  "verified_name": "Example Hosting",
+  "quality_rating": "GREEN",
+  "code_verification_status": "VERIFIED",
+  "name_status": "APPROVED",
+  "platform_type": "CLOUD_API",
+  "throughput": { "level": "STANDARD" }
+}

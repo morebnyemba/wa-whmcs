@@ -1,0 +1,11 @@
+# Build output (rebuild with deploy/package.sh)
+/dist/
+# Local secrets and editor state
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+*.sqlite
+*.sqlite-journal
+vendor/
+node_modules/

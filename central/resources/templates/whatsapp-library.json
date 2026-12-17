@@ -1,0 +1,394 @@
+[
+  {
+    "name": "invoice_created",
+    "event_type": "invoice.created",
+    "language": "en_US",
+    "category": "UTILITY",
+    "param_style": "positional",
+    "header": "New invoice issued",
+    "body": "Hello {{1}},\n\nA new invoice has been issued on your account.\n\n*Invoice:* {{2}}\n*Amount due:* {{3}}\n*Due date:* {{4}}\n\nYou can view the full breakdown and pay securely by signing in to your client area and opening Billing > My Invoices. Paying before the due date keeps your services running without interruption.\n\nIf you have already paid or have a question about this invoice, reply to this message and our team will help.",
+    "footer": "Reply STOP to opt out of WhatsApp updates",
+    "params": [
+      {
+        "position": 1,
+        "path": "client.first_name",
+        "example": "Jane"
+      },
+      {
+        "position": 2,
+        "path": "invoice.number",
+        "example": "INV-1042"
+      },
+      {
+        "position": 3,
+        "path": "invoice.total",
+        "example": "$25.00"
+      },
+      {
+        "position": 4,
+        "path": "invoice.due_date",
+        "example": "2026-12-31"
+      }
+    ],
+    "notes": null
+  },
+  {
+    "name": "invoice_payment_reminder",
+    "event_type": "invoice.reminder",
+    "language": "en_US",
+    "category": "UTILITY",
+    "param_style": "positional",
+    "header": "Payment reminder",
+    "body": "Hello {{1}},\n\nThis is a reminder that invoice {{2}} is due soon.\n\n*Amount due:* {{3}}\n*Due date:* {{4}}\n\nTo avoid any interruption, please pay before the due date from your client area under Billing > My Invoices. If you pay automatically by card or debit order, you do not need to do anything.\n\nAlready paid? Please ignore this message, or reply with your payment reference and we will match it for you.",
+    "footer": "Reply STOP to opt out of WhatsApp updates",
+    "params": [
+      {
+        "position": 1,
+        "path": "client.first_name",
+        "example": "Jane"
+      },
+      {
+        "position": 2,
+        "path": "invoice.number",
+        "example": "INV-1042"
+      },
+      {
+        "position": 3,
+        "path": "invoice.balance",
+        "example": "$25.00"
+      },
+      {
+        "position": 4,
+        "path": "invoice.due_date",
+        "example": "2026-12-31"
+      }
+    ],
+    "notes": null
+  },
+  {
+    "name": "invoice_overdue_notice",
+    "event_type": "invoice.overdue",
+    "language": "en_US",
+    "category": "UTILITY",
+    "param_style": "positional",
+    "header": "Invoice overdue",
+    "body": "Hello {{1}},\n\nInvoice {{2}} is now overdue and we have not yet received payment.\n\n*Outstanding balance:* {{3}}\n*Original due date:* {{4}}\n\nPlease pay as soon as possible from your client area under Billing > My Invoices. Services linked to an overdue invoice may be suspended automatically, which can take websites and email offline.\n\nIf you are having trouble paying or believe this is a mistake, reply to this message and we will work it out with you.",
+    "footer": "Reply STOP to opt out of WhatsApp updates",
+    "params": [
+      {
+        "position": 1,
+        "path": "client.first_name",
+        "example": "Jane"
+      },
+      {
+        "position": 2,
+        "path": "invoice.number",
+        "example": "INV-1042"
+      },
+      {
+        "position": 3,
+        "path": "invoice.balance",
+        "example": "$25.00"
+      },
+      {
+        "position": 4,
+        "path": "invoice.due_date",
+        "example": "2026-12-31"
+      }
+    ],
+    "notes": null
+  },
+  {
+    "name": "invoice_payment_received",
+    "event_type": "invoice.paid",
+    "language": "en_US",
+    "category": "UTILITY",
+    "param_style": "positional",
+    "header": "Payment received",
+    "body": "Hello {{1}},\n\nThank you. We have received your payment and invoice {{2}} is now marked as paid.\n\n*Invoice total:* {{3}}\n\nNo further action is needed. A copy of the paid invoice is available in your client area under Billing > My Invoices, and any services on hold for this invoice are released automatically.\n\nIf anything about this payment looks wrong, reply to this message and we will look into it.",
+    "footer": "Reply STOP to opt out of WhatsApp updates",
+    "params": [
+      {
+        "position": 1,
+        "path": "client.first_name",
+        "example": "Jane"
+      },
+      {
+        "position": 2,
+        "path": "invoice.number",
+        "example": "INV-1042"
+      },
+      {
+        "position": 3,
+        "path": "invoice.total",
+        "example": "$25.00"
+      }
+    ],
+    "notes": null
+  },
+  {
+    "name": "invoice_payment_failed",
+    "event_type": "payment.failed",
+    "language": "en_US",
+    "category": "UTILITY",
+    "param_style": "positional",
+    "header": "Payment unsuccessful",
+    "body": "Hello {{1}},\n\nWe tried to collect payment for invoice {{2}}, but the payment did not go through.\n\n*Amount outstanding:* {{3}}\n*Due date:* {{4}}\n\nThis can happen when a card has expired, the available balance was too low or the bank declined the charge. Please sign in to your client area, open the invoice and pay with another method, or update your saved payment details.\n\nYour services stay active for now, but they may be suspended if the invoice is still unpaid after the due date. Reply here if you need help.",
+    "footer": "Reply STOP to opt out of WhatsApp updates",
+    "params": [
+      {
+        "position": 1,
+        "path": "client.first_name",
+        "example": "Jane"
+      },
+      {
+        "position": 2,
+        "path": "invoice.number",
+        "example": "INV-1042"
+      },
+      {
+        "position": 3,
+        "path": "invoice.balance",
+        "example": "$25.00"
+      },
+      {
+        "position": 4,
+        "path": "invoice.due_date",
+        "example": "2026-12-31"
+      }
+    ],
+    "notes": null
+  },
+  {
+    "name": "service_activated_notice",
+    "event_type": "service.activated",
+    "language": "en_US",
+    "category": "UTILITY",
+    "param_style": "positional",
+    "header": "Your service is active",
+    "body": "Hello {{1}},\n\nYour new service is now active and ready to use.\n\n*Product:* {{2}}\n*Next due date:* {{3}}\n\nYour login details and setup instructions have been sent to your email address. You can manage the service at any time from your client area under Services > My Services.\n\nNeed help getting started? Reply to this message and our support team will assist you.",
+    "footer": "Reply STOP to opt out of WhatsApp updates",
+    "params": [
+      {
+        "position": 1,
+        "path": "client.first_name",
+        "example": "Jane"
+      },
+      {
+        "position": 2,
+        "path": "service.product_name",
+        "example": "Starter Hosting"
+      },
+      {
+        "position": 3,
+        "path": "service.next_due_date",
+        "example": "2027-01-15"
+      }
+    ],
+    "notes": null
+  },
+  {
+    "name": "service_suspended_notice",
+    "event_type": "service.suspended",
+    "language": "en_US",
+    "category": "UTILITY",
+    "param_style": "positional",
+    "header": "Service suspended",
+    "body": "Hello {{1}},\n\nYour service {{2}} has been suspended.\n\nSuspensions usually happen when an invoice is overdue. While the service is suspended, websites, email and other features on it are unavailable.\n\nTo restore it, sign in to your client area and pay any outstanding invoices. The service is normally reactivated automatically within a few minutes of payment.\n\nIf you think this is a mistake or need more time to pay, reply to this message and our team will help.",
+    "footer": "Reply STOP to opt out of WhatsApp updates",
+    "params": [
+      {
+        "position": 1,
+        "path": "client.first_name",
+        "example": "Jane"
+      },
+      {
+        "position": 2,
+        "path": "service.product_name",
+        "example": "Starter Hosting"
+      }
+    ],
+    "notes": null
+  },
+  {
+    "name": "service_reactivated_notice",
+    "event_type": "service.unsuspended",
+    "language": "en_US",
+    "category": "UTILITY",
+    "param_style": "positional",
+    "header": "Service reactivated",
+    "body": "Hello {{1}},\n\nYour service {{2}} has been reactivated and is available again.\n\nWebsites, email and other features should be back online within a few minutes. If something still does not work after 15 minutes, clear your browser cache or restart your email app.\n\nThank you for settling your account. Reply to this message if you notice any problems.",
+    "footer": "Reply STOP to opt out of WhatsApp updates",
+    "params": [
+      {
+        "position": 1,
+        "path": "client.first_name",
+        "example": "Jane"
+      },
+      {
+        "position": 2,
+        "path": "service.product_name",
+        "example": "Starter Hosting"
+      }
+    ],
+    "notes": null
+  },
+  {
+    "name": "service_terminated_notice",
+    "event_type": "service.terminated",
+    "language": "en_US",
+    "category": "UTILITY",
+    "param_style": "positional",
+    "header": "Service terminated",
+    "body": "Hello {{1}},\n\nYour service {{2}} has been terminated. Files, databases and email stored on it may no longer be recoverable.\n\nThis normally follows a cancellation request or a long period of non-payment. If you asked for the cancellation, no further action is needed.\n\nIf you did not expect this or want to set the service up again, reply to this message and our team will explain your options.",
+    "footer": "Reply STOP to opt out of WhatsApp updates",
+    "params": [
+      {
+        "position": 1,
+        "path": "client.first_name",
+        "example": "Jane"
+      },
+      {
+        "position": 2,
+        "path": "service.product_name",
+        "example": "Starter Hosting"
+      }
+    ],
+    "notes": null
+  },
+  {
+    "name": "domain_registered_notice",
+    "event_type": "domain.registered",
+    "language": "en_US",
+    "category": "UTILITY",
+    "param_style": "positional",
+    "header": "Domain registered",
+    "body": "Hello {{1}},\n\nYour domain {{2}} has been registered successfully.\n\n*Expiry date:* {{3}}\n\nIt can take up to 24 hours for the domain to work everywhere while DNS updates around the internet. You can manage nameservers, DNS records and contact details from your client area under Domains > My Domains.\n\nReply to this message if you need help pointing the domain to your website or email.",
+    "footer": "Reply STOP to opt out of WhatsApp updates",
+    "params": [
+      {
+        "position": 1,
+        "path": "client.first_name",
+        "example": "Jane"
+      },
+      {
+        "position": 2,
+        "path": "domain.name",
+        "example": "example.com"
+      },
+      {
+        "position": 3,
+        "path": "domain.expiry_date",
+        "example": "2027-01-15"
+      }
+    ],
+    "notes": null
+  },
+  {
+    "name": "domain_renewed_notice",
+    "event_type": "domain.renewed",
+    "language": "en_US",
+    "category": "UTILITY",
+    "param_style": "positional",
+    "header": "Domain renewed",
+    "body": "Hello {{1}},\n\nYour domain {{2}} has been renewed successfully.\n\n*New expiry date:* {{3}}\n\nYour website and email on this domain continue without interruption. You can view the renewal invoice and manage the domain from your client area under Domains > My Domains.\n\nThank you. Reply to this message if you have any questions.",
+    "footer": "Reply STOP to opt out of WhatsApp updates",
+    "params": [
+      {
+        "position": 1,
+        "path": "client.first_name",
+        "example": "Jane"
+      },
+      {
+        "position": 2,
+        "path": "domain.name",
+        "example": "example.com"
+      },
+      {
+        "position": 3,
+        "path": "domain.expiry_date",
+        "example": "2027-01-15"
+      }
+    ],
+    "notes": null
+  },
+  {
+    "name": "domain_expiry_notice",
+    "event_type": "domain.expiry_reminder",
+    "language": "en_US",
+    "category": "UTILITY",
+    "param_style": "positional",
+    "header": "Domain expiry notice",
+    "body": "Hello {{1}},\n\nYour domain {{2}} is due to expire on {{3}}.\n\nIf it expires, the website and email addresses that use this domain will stop working, and after the registry grace period the domain may become available for others to register.\n\nYou can check the renewal status and the auto-renew setting from your client area under Domains > My Domains.\n\nReply to this message if you have any questions about this domain.",
+    "footer": "Reply STOP to opt out of WhatsApp updates",
+    "params": [
+      {
+        "position": 1,
+        "path": "client.first_name",
+        "example": "Jane"
+      },
+      {
+        "position": 2,
+        "path": "domain.name",
+        "example": "example.com"
+      },
+      {
+        "position": 3,
+        "path": "domain.expiry_date",
+        "example": "2027-01-15"
+      }
+    ],
+    "notes": "Meta's categorization page classes renewal reminders as MARKETING even when requested, so this may be approved as MARKETING (paid at the marketing rate, subject to marketing opt-outs). The wording is kept factual and non-persuasive."
+  },
+  {
+    "name": "ticket_reply_notice",
+    "event_type": "ticket.replied",
+    "language": "en_US",
+    "category": "UTILITY",
+    "param_style": "positional",
+    "header": "New reply on your ticket",
+    "body": "Hello {{1}},\n\nOur support team has replied to your ticket.\n\n*Ticket:* {{2}}\n*Subject:* {{3}}\n*Department:* {{4}}\n\nPlease sign in to your client area and open Support > Tickets to read the full reply and respond. For your security, the reply itself is not included in this message.\n\nYou can also reply here on WhatsApp to tell us whether your issue is resolved.",
+    "footer": "Reply STOP to opt out of WhatsApp updates",
+    "params": [
+      {
+        "position": 1,
+        "path": "client.first_name",
+        "example": "Jane"
+      },
+      {
+        "position": 2,
+        "path": "ticket.tid",
+        "example": "ABC-123456"
+      },
+      {
+        "position": 3,
+        "path": "ticket.subject",
+        "example": "Email not working"
+      },
+      {
+        "position": 4,
+        "path": "ticket.department",
+        "example": "Support"
+      }
+    ],
+    "notes": null
+  },
+  {
+    "name": "account_created_notice",
+    "event_type": "client.created",
+    "language": "en_US",
+    "category": "UTILITY",
+    "param_style": "positional",
+    "header": "Your account is ready",
+    "body": "Hello {{1}},\n\nYour client account has been created and is linked to this WhatsApp number.\n\nYou will receive important account updates here, such as new invoices, payment confirmations, service status changes and replies to your support tickets. Your client area login details have been sent to your email address.\n\nTo stop WhatsApp updates at any time, reply STOP. Reply to this message if you need any help.",
+    "footer": "Reply STOP to opt out of WhatsApp updates",
+    "params": [
+      {
+        "position": 1,
+        "path": "client.first_name",
+        "example": "Jane"
+      }
+    ],
+    "notes": "Meta may class welcome-style messages as MARKETING ([VERIFY] in ARCHITECTURE.md §17). This one is written as an account confirmation with no promotion."
+  }
+]

@@ -1,0 +1,575 @@
+{
+  "generated_by": "architecture-blueprint/handoff.py",
+  "document": "docs/architecture/whmcs-whatsapp-gateway/ARCHITECTURE.md",
+  "slug": "whmcs-whatsapp-gateway",
+  "statuses": [
+    "todo",
+    "in_progress",
+    "blocked",
+    "done"
+  ],
+  "waves": [
+    [
+      "T-01"
+    ],
+    [
+      "T-02"
+    ],
+    [
+      "T-03"
+    ],
+    [
+      "T-04",
+      "T-11",
+      "T-14"
+    ],
+    [
+      "T-05"
+    ],
+    [
+      "T-06",
+      "T-09"
+    ],
+    [
+      "T-07",
+      "T-10"
+    ],
+    [
+      "T-08",
+      "T-12"
+    ],
+    [
+      "T-13"
+    ],
+    [
+      "T-15",
+      "T-22"
+    ],
+    [
+      "T-16",
+      "T-21"
+    ],
+    [
+      "T-17"
+    ],
+    [
+      "T-18",
+      "T-19"
+    ],
+    [
+      "T-20"
+    ],
+    [
+      "T-23"
+    ]
+  ],
+  "tasks": [
+    {
+      "id": "T-01",
+      "title": "Host capability check",
+      "files": [
+        "tools/hostcheck/hostcheck.php`"
+      ],
+      "depends_on": [],
+      "acceptance": "One CLI run prints: PHP CLI and web versions, extensions (pdo_mysql, curl, openssl, sodium, mbstring, intl, fileinfo, json), memory and execution limits, MySQL/MariaDB version, `fastcgi_finish_request` and `litespeed_finish_request` availability, outbound HTTPS to graph.facebook.com, disk and inode headroom, mysqldump/openssl binaries. Docroot exposure test instructions. Output JSON + human summary",
+      "verify": "`php tools/hostcheck/hostcheck.php --cli`",
+      "frs": [
+        "FR-20"
+      ],
+      "wave": 1,
+      "file": "docs/architecture/whmcs-whatsapp-gateway/tasks/T-01.md",
+      "status": "done"
+    },
+    {
+      "id": "T-02",
+      "title": "Central skeleton, lean Laravel profile",
+      "files": [
+        "central/composer.json",
+        "central/config/**",
+        "central/bootstrap/**",
+        "central/.env.example",
+        "central/routes/web.php",
+        "central/routes/api.php",
+        "central/routes/console.php",
+        ".github/workflows/ci.yml",
+        "deploy/deploy.sh",
+        "deploy/cron.txt`"
+      ],
+      "depends_on": [
+        "T-01"
+      ],
+      "acceptance": "Database drivers for session/cache; no Redis packages; log redaction processor; security headers middleware; `/up` health route; CI runs lint + tests; `.env.example` lists every \u00a710.4 var",
+      "verify": "`cd central && php artisan test`",
+      "frs": [],
+      "wave": 2,
+      "file": "docs/architecture/whmcs-whatsapp-gateway/tasks/T-02.md",
+      "status": "done"
+    },
+    {
+      "id": "T-03",
+      "title": "Schema migrations",
+      "files": [
+        "central/database/migrations/2026_12_16_000001_create_core_tables.php`",
+        "models under `central/app/Domain/**`"
+      ],
+      "depends_on": [
+        "T-02"
+      ],
+      "acceptance": "All \u00a77.1 tables, keys, FKs (including the composite isolation FK) and indexes; models with casts; `MessageStatusMachine` with the rank table; `Lease` helper with a concurrency test (two claimers never get the same row)",
+      "verify": "`cd central && php artisan test --filter=SchemaTest`",
+      "frs": [],
+      "wave": 3,
+      "file": "docs/architecture/whmcs-whatsapp-gateway/tasks/T-03.md",
+      "status": "done"
+    },
+    {
+      "id": "T-04",
+      "title": "Admin auth, roles, scoping, audit",
+      "files": [
+        "central/app/Http/Controllers/Auth/LoginController.php",
+        "central/app/Domain/Admin/Admin.php",
+        "central/app/Domain/Admin/ConversationPolicy.php",
+        "central/app/Domain/Audit/Audit.php",
+        "central/resources/views/auth/login.blade.php",
+        "central/app/Http/Controllers/Settings/AdminController.php",
+        "central/resources/views/settings/admins.blade.php`"
+      ],
+      "depends_on": [
+        "T-03"
+      ],
+      "acceptance": "Login throttled and audited; argon2id; session regenerated; super_admin vs agent; `visibleInstallationIds()`; `artisan wagw:admin:create` for the first super admin",
+      "verify": "`cd central && php artisan test --filter=AuthTest`",
+      "frs": [
+        "FR-15"
+      ],
+      "wave": 4,
+      "file": "docs/architecture/whmcs-whatsapp-gateway/tasks/T-04.md",
+      "status": "done"
+    },
+    {
+      "id": "T-05",
+      "title": "Installations, HMAC API, status/heartbeat/stats",
+      "files": [
+        "central/app/Domain/Integrations/HmacSigner.php",
+        "central/app/Domain/Integrations/InstallationRegistry.php",
+        "central/app/Http/Middleware/VerifyInstallationSignature.php",
+        "central/app/Http/Controllers/Api/HeartbeatController.php",
+        "central/app/Http/Controllers/Api/StatusController.php",
+        "central/app/Http/Controllers/Settings/InstallationController.php",
+        "central/resources/views/settings/installations.blade.php`"
+      ],
+      "depends_on": [
+        "T-04"
+      ],
+      "acceptance": "Valid signature passes; wrong secret, stale timestamp, reused nonce and unknown installation each give 401 with distinct codes; the previous secret works for 24 h after rotation; the new secret is shown once; status reports clock skew",
+      "verify": "`cd central && php artisan test --filter=HmacTest`",
+      "frs": [
+        "FR-3",
+        "FR-19"
+      ],
+      "wave": 5,
+      "file": "docs/architecture/whmcs-whatsapp-gateway/tasks/T-05.md",
+      "status": "done"
+    },
+    {
+      "id": "T-06",
+      "title": "Addon skeleton: config, activate, admin page, test connection, logs, unread",
+      "files": [
+        "whmcs-addon/modules/addons/wagw/wagw.php",
+        "whmcs-addon/modules/addons/wagw/templates/admin.tpl",
+        "whmcs-addon/modules/addons/wagw/lib/Outbox/Outbox.php",
+        "whmcs-addon/modules/addons/wagw/lib/Dispatch/Client.php",
+        "whmcs-addon/composer.json`"
+      ],
+      "depends_on": [
+        "T-05"
+      ],
+      "acceptance": "Activation creates `mod_wagw_outbox` and `mod_wagw_log` idempotently; the config validates the URL (https only) and secret length; Test Connection shows the installation name and clock skew or a clear error; the log viewer is paginated; unread count shown; addon function names verified against the WHMCS addon docs `[VERIFY]`",
+      "verify": "`cd whmcs-addon && composer test -- --filter OutboxTest`",
+      "frs": [
+        "FR-3",
+        "FR-19"
+      ],
+      "wave": 6,
+      "file": "docs/architecture/whmcs-whatsapp-gateway/tasks/T-06.md",
+      "status": "done"
+    },
+    {
+      "id": "T-07",
+      "title": "Event capture hooks and mapper",
+      "files": [
+        "whmcs-addon/modules/addons/wagw/hooks.php",
+        "whmcs-addon/modules/addons/wagw/lib/Capture/EventMapper.php",
+        "whmcs-addon/modules/addons/wagw/lib/Capture/ClientSnapshot.php",
+        "whmcs-addon/tests/EventMapperTest.php`"
+      ],
+      "depends_on": [
+        "T-06"
+      ],
+      "acceptance": "Every \u00a78.2 event mapped with its event_key; money converted to minor units by string math (no float); allowlist enforced (test feeds merge fields containing `service_password` and asserts it is absent); hooks wrapped in try/catch Throwable; `EmailPreSend` never modifies the email; staging note records the real `InvoicePaymentReminder` type values",
+      "verify": "`cd whmcs-addon && composer test -- --filter EventMapperTest`",
+      "frs": [
+        "FR-1"
+      ],
+      "wave": 7,
+      "file": "docs/architecture/whmcs-whatsapp-gateway/tasks/T-07.md",
+      "status": "done"
+    },
+    {
+      "id": "T-08",
+      "title": "Dispatcher cron + AfterCronJob fallback + backfill",
+      "files": [
+        "whmcs-addon/modules/addons/wagw/lib/Dispatch/Dispatcher.php",
+        "whmcs-addon/modules/addons/wagw/cron/dispatch.php",
+        "whmcs-addon/tests/DispatcherTest.php`"
+      ],
+      "depends_on": [
+        "T-07"
+      ],
+      "acceptance": "GET_LOCK single runner; batches of 50; per-event results applied; backoff 1 min doubling to 60 min; 40 s budget; heartbeat each run; client backfill pages 200 clients per run as `client.upserted`; prunes old rows",
+      "verify": "`cd whmcs-addon && composer test -- --filter DispatcherTest`",
+      "frs": [
+        "FR-2"
+      ],
+      "wave": 8,
+      "file": "docs/architecture/whmcs-whatsapp-gateway/tasks/T-08.md",
+      "status": "done"
+    },
+    {
+      "id": "T-09",
+      "title": "Event ingestion endpoint",
+      "files": [
+        "central/app/Http/Controllers/Api/EventController.php",
+        "central/app/Domain/Events/EventIngestor.php",
+        "central/app/Domain/Events/EventSchema.php",
+        "central/tests/Feature/EventIngestionTest.php`"
+      ],
+      "depends_on": [
+        "T-05"
+      ],
+      "acceptance": "Batch above 50 gives 413; each event validated against its schema; duplicates return `duplicate`; invalid events `rejected` with a reason while the rest are accepted; one transaction per event, not per batch",
+      "verify": "`cd central && php artisan test --filter=EventIngestionTest`",
+      "frs": [
+        "FR-2"
+      ],
+      "wave": 6,
+      "file": "docs/architecture/whmcs-whatsapp-gateway/tasks/T-09.md",
+      "status": "done"
+    },
+    {
+      "id": "T-10",
+      "title": "Contact directory and phone normalization",
+      "files": [
+        "central/app/Domain/Contacts/PhoneNormalizer.php",
+        "central/app/Domain/Contacts/DirectoryUpserter.php`"
+      ],
+      "depends_on": [
+        "T-09"
+      ],
+      "acceptance": "Upsert only when the snapshot hash changes; E.164 via libphonenumber with the client's country; invalid numbers stored raw with NULL e164; consent field mapped",
+      "verify": "`cd central && php artisan test --filter=ContactDirectoryTest`",
+      "frs": [
+        "FR-6",
+        "FR-9"
+      ],
+      "wave": 7,
+      "file": "docs/architecture/whmcs-whatsapp-gateway/tasks/T-10.md",
+      "status": "done"
+    },
+    {
+      "id": "T-11",
+      "title": "Meta adapter, error classifier, template sync",
+      "files": [
+        "central/app/Domain/WhatsApp/WhatsAppGateway.php",
+        "central/app/Domain/WhatsApp/CloudApiGateway.php",
+        "central/app/Domain/WhatsApp/ErrorClassifier.php",
+        "central/app/Domain/WhatsApp/FakeGateway.php",
+        "central/app/Domain/Templates/TemplateSync.php",
+        "central/app/Http/Controllers/Settings/TemplateController.php",
+        "central/resources/views/settings/templates.blade.php",
+        "central/app/Console/Commands/DoctorCommand.php`"
+      ],
+      "depends_on": [
+        "T-03"
+      ],
+      "acceptance": "Pinned version from env; explicit timeouts; connect-timeout vs operation-timeout distinguished; recorded fixtures for success and error payloads; templates upserted with status; `wagw:doctor` validates token and phone numbers; contract test group runs against the test number",
+      "verify": "`cd central && php artisan test --filter=CloudApiGatewayTest`",
+      "frs": [
+        "FR-5",
+        "FR-7"
+      ],
+      "wave": 4,
+      "file": "docs/architecture/whmcs-whatsapp-gateway/tasks/T-11.md",
+      "status": "done"
+    },
+    {
+      "id": "T-12",
+      "title": "Notification rules and planner",
+      "files": [
+        "central/app/Domain/Notifications/NotificationRule.php",
+        "central/app/Domain/Notifications/NotificationPlanner.php",
+        "central/app/Domain/Notifications/RecipientResolver.php",
+        "central/app/Domain/Templates/TemplateRenderer.php",
+        "central/app/Domain/Events/EventProcessor.php",
+        "central/app/Http/Controllers/Settings/RuleController.php",
+        "central/resources/views/settings/rules.blade.php`"
+      ],
+      "depends_on": [
+        "T-10",
+        "T-11"
+      ],
+      "acceptance": "All rules seeded disabled per installation; rule preview renders sample payload; planner produces exactly one message per (event, rule) even when run twice; skip reasons recorded; consent and opt-out respected; template must be APPROVED",
+      "verify": "`cd central && php artisan test --filter=NotificationPlannerTest`",
+      "frs": [
+        "FR-4",
+        "FR-5",
+        "FR-6"
+      ],
+      "wave": 8,
+      "file": "docs/architecture/whmcs-whatsapp-gateway/tasks/T-12.md",
+      "status": "done"
+    },
+    {
+      "id": "T-13",
+      "title": "Outbound sender + runner + messaging-limit guard",
+      "files": [
+        "central/app/Domain/Outbound/OutboundSender.php",
+        "central/app/Domain/Notifications/MessagingLimitGuard.php",
+        "central/app/Console/Commands/RunCommand.php",
+        "central/tests/Unit/OutboundSenderTest.php`"
+      ],
+      "depends_on": [
+        "T-12"
+      ],
+      "acceptance": "Lease claim; priority order; 45 s budget; backoff schedule; unknown-outcome protocol incl. single requeue; auth errors pause sending 15 min; guard defers by priority; `runner.last_success` written",
+      "verify": "`cd central && php artisan test --filter=OutboundSenderTest`",
+      "frs": [
+        "FR-7"
+      ],
+      "wave": 9,
+      "file": "docs/architecture/whmcs-whatsapp-gateway/tasks/T-13.md",
+      "status": "done"
+    },
+    {
+      "id": "T-14",
+      "title": "Meta webhook endpoint",
+      "files": [
+        "central/app/Http/Controllers/Webhook/MetaWebhookController.php",
+        "central/app/Http/Middleware/VerifyMetaSignature.php",
+        "central/tests/Feature/WebhookTest.php`"
+      ],
+      "depends_on": [
+        "T-03"
+      ],
+      "acceptance": "GET echoes challenge only with the correct verify token; POST: signature checked on raw bytes before parse; 1 MB cap; stored with payload_sha256 dedupe; 200 in under 250 ms p95 locally; inline processing after finish-request when available; route excluded from maintenance mode and CSRF",
+      "verify": "`cd central && php artisan test --filter=WebhookTest`",
+      "frs": [
+        "FR-8"
+      ],
+      "wave": 4,
+      "file": "docs/architecture/whmcs-whatsapp-gateway/tasks/T-14.md",
+      "status": "done"
+    },
+    {
+      "id": "T-15",
+      "title": "Webhook processing: inbound, statuses, templates, media",
+      "files": [
+        "central/app/Domain/Webhooks/WebhookProcessor.php",
+        "central/app/Domain/Webhooks/InboundMessageHandler.php",
+        "central/app/Domain/Webhooks/StatusHandler.php",
+        "central/app/Domain/Webhooks/TemplateStatusHandler.php",
+        "central/app/Domain/Webhooks/MediaFetcher.php",
+        "central/app/Domain/Conversations/ConversationService.php",
+        "central/app/Domain/Conversations/CustomerServiceWindow.php`"
+      ],
+      "depends_on": [
+        "T-14",
+        "T-13"
+      ],
+      "acceptance": "Duplicate wamid ignored; out-of-order statuses keep the highest rank; unknown-outcome resolution via callback data; pricing fields stored; template pause auto-disables rules; media downloaded with bearer token, size-capped, stored outside docroot; STOP sets opted_out_at; window anchor updated",
+      "verify": "`cd central && php artisan test --filter=WebhookProcessingTest`",
+      "frs": [
+        "FR-7",
+        "FR-8",
+        "FR-14"
+      ],
+      "wave": 10,
+      "file": "docs/architecture/whmcs-whatsapp-gateway/tasks/T-15.md",
+      "status": "done"
+    },
+    {
+      "id": "T-16",
+      "title": "Contact matching and manual link",
+      "files": [
+        "central/app/Domain/Contacts/ContactMatcher.php",
+        "central/app/Http/Controllers/Dashboard/ContactLinkController.php",
+        "central/app/Domain/Integrations/WhmcsApiClient.php`"
+      ],
+      "depends_on": [
+        "T-15"
+      ],
+      "acceptance": "Shared number (ADR-007): matches across both installations and applies the routing rules there (one installation \u2192 set; both \u2192 cross-installation thread with `installation_id` NULL); 0 gives unmatched, 2+ gives ambiguous (never auto-picked); manual link audited and never overwritten by automatic matching; search scoped to visible installations; External API fallback search",
+      "verify": "`cd central && php artisan test --filter=ContactMatcherTest`",
+      "frs": [
+        "FR-9"
+      ],
+      "wave": 11,
+      "file": "docs/architecture/whmcs-whatsapp-gateway/tasks/T-16.md",
+      "status": "done"
+    },
+    {
+      "id": "T-17",
+      "title": "Inbox, conversation view, polling, read/unread/archive",
+      "files": [
+        "central/app/Http/Controllers/Dashboard/InboxController.php",
+        "central/app/Http/Controllers/Dashboard/PollController.php",
+        "central/app/Http/Controllers/Dashboard/ConversationController.php",
+        "central/app/Http/Controllers/Dashboard/MediaController.php",
+        "central/resources/views/inbox.blade.php",
+        "central/resources/views/conversation.blade.php",
+        "central/public/assets/app.js`"
+      ],
+      "depends_on": [
+        "T-16"
+      ],
+      "acceptance": "Filters (all, unread, read, unmatched, installation 1, installation 2), search by name, phone and content; keyset pagination; window status and countdown; delivery ticks distinguish accepted, delivered and read; responsive at 360 px; poll backs off when hidden",
+      "verify": "`cd central && php artisan test --filter=InboxTest`",
+      "frs": [
+        "FR-10",
+        "FR-11",
+        "FR-13"
+      ],
+      "wave": 12,
+      "file": "docs/architecture/whmcs-whatsapp-gateway/tasks/T-17.md",
+      "status": "done"
+    },
+    {
+      "id": "T-18",
+      "title": "Admin replies: text in window, template outside, media",
+      "files": [
+        "central/app/Http/Controllers/Dashboard/ReplyController.php`",
+        "central/resources/views/conversation.blade.php`"
+      ],
+      "depends_on": [
+        "T-17"
+      ],
+      "acceptance": "The server rejects free text when the window is closed (422 window_closed) even if the UI is bypassed; template picker with params; persisted before the send; 201 or 202 semantics; image/pdf upload to Meta then send by media id (Later flag)",
+      "verify": "`cd central && php artisan test --filter=ReplyTest`",
+      "frs": [
+        "FR-11",
+        "FR-14"
+      ],
+      "wave": 13,
+      "file": "docs/architecture/whmcs-whatsapp-gateway/tasks/T-18.md",
+      "status": "done"
+    },
+    {
+      "id": "T-19",
+      "title": "Customer information panel",
+      "files": [
+        "central/app/Http/Controllers/Dashboard/CustomerPanelController.php`",
+        "central/app/Domain/Integrations/WhmcsApiClient.php`"
+      ],
+      "depends_on": [
+        "T-17"
+      ],
+      "acceptance": "Shows name, installation, client id, email, phone, status, services, domains, unpaid invoices, profile link; 5 min cache; WHMCS down gives a directory-only panel with a notice; read-only API role documented",
+      "verify": "`cd central && php artisan test --filter=CustomerPanelTest`",
+      "frs": [
+        "FR-12"
+      ],
+      "wave": 13,
+      "file": "docs/architecture/whmcs-whatsapp-gateway/tasks/T-19.md",
+      "status": "done"
+    },
+    {
+      "id": "T-20",
+      "title": "SSO from WHMCS",
+      "files": [
+        "whmcs-addon/modules/addons/wagw/lib/Sso/SsoToken.php`",
+        "whmcs-addon/modules/addons/wagw/wagw.php`",
+        "central/app/Http/Controllers/Auth/SsoController.php",
+        "central/app/Domain/Admin/SsoVerifier.php`"
+      ],
+      "depends_on": [
+        "T-18",
+        "T-06"
+      ],
+      "acceptance": "Token TTL 60 s, jti single-use, POST only; unmapped admin gets 403 with an audit entry; replayed token gets 403; session regenerated",
+      "verify": "`cd central && php artisan test --filter=SsoTest`",
+      "frs": [
+        "FR-16",
+        "FR-19"
+      ],
+      "wave": 14,
+      "file": "docs/architecture/whmcs-whatsapp-gateway/tasks/T-20.md",
+      "status": "done"
+    },
+    {
+      "id": "T-21",
+      "title": "Monitoring page, notification history, alerts",
+      "files": [
+        "central/app/Domain/Monitoring/HealthSnapshot.php",
+        "central/app/Domain/Monitoring/AlertEvaluator.php",
+        "central/app/Http/Controllers/Dashboard/MonitoringController.php",
+        "central/app/Http/Controllers/Dashboard/NotificationController.php",
+        "central/resources/views/monitoring.blade.php",
+        "central/resources/views/notifications.blade.php`"
+      ],
+      "depends_on": [
+        "T-13",
+        "T-15"
+      ],
+      "acceptance": "Every \u00a79.3 alert implemented and de-duplicated hourly; monitoring separates accepted from delivered from read; manual retry only for eligible rows; monthly billable count",
+      "verify": "`cd central && php artisan test --filter=MonitoringTest`",
+      "frs": [
+        "FR-17"
+      ],
+      "wave": 11,
+      "file": "docs/architecture/whmcs-whatsapp-gateway/tasks/T-21.md",
+      "status": "done"
+    },
+    {
+      "id": "T-22",
+      "title": "Backups, prune, replay",
+      "files": [
+        "central/app/Console/Commands/BackupCommand.php",
+        "central/app/Console/Commands/PruneCommand.php`"
+      ],
+      "depends_on": [
+        "T-13"
+      ],
+      "acceptance": "Encrypted dump with rotation; off-site copy behind an interface (target per Q-5); prune in batches; `wagw:replay --from` skips events whose messages are accepted; restore drill documented",
+      "verify": "`cd central && php artisan test --filter=BackupTest`",
+      "frs": [
+        "FR-18"
+      ],
+      "wave": 10,
+      "file": "docs/architecture/whmcs-whatsapp-gateway/tasks/T-22.md",
+      "status": "done"
+    },
+    {
+      "id": "T-23",
+      "title": "Isolation, concurrency and failure-injection suite",
+      "files": [
+        "central/tests/Feature/IsolationTest.php`",
+        "central/tests/Unit/OutboundSenderTest.php`"
+      ],
+      "depends_on": [
+        "T-20",
+        "T-21"
+      ],
+      "acceptance": "Agent of installation 1 gets 403 on every installation 2 route; a shared-number thread matching both installations is hidden from single-installation agents; unmatched threads are visible to super admins only; two runners in parallel never double-send; webhook duplicate and out-of-order fixtures pass; Meta timeout after write gives at most one duplicate send; WHMCS-down and central-down scenarios recover",
+      "verify": "`cd central && php artisan test --group=hardening`",
+      "frs": [
+        "FR-7",
+        "FR-8",
+        "FR-9",
+        "FR-15"
+      ],
+      "wave": 15,
+      "file": "docs/architecture/whmcs-whatsapp-gateway/tasks/T-23.md",
+      "status": "done"
+    }
+  ]
+}

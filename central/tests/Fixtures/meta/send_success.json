@@ -1,0 +1,5 @@
+{
+  "messaging_product": "whatsapp",
+  "contacts": [{ "input": "263771234123", "wa_id": "263771234123" }],
+  "messages": [{ "id": "wamid.HBgMMjYzNzcxMjM0MTIzFQIAERgSQzRGQjc3QTlBRTQ1RjJDQjc5AA==", "message_status": "accepted" }]
+}

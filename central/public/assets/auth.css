@@ -1,0 +1,35 @@
+/* Sign-in screens (login, SSO failure). Loaded after app.css, which holds the tokens and components. */
+.auth { display: grid; grid-template-columns: 1fr; min-height: 100vh; background: #fff; }
+.auth-aside { display: none; }
+.auth-main { display: flex; flex-direction: column; justify-content: center; align-items: center; padding: var(--space-8) var(--space-4); }
+.auth-card { width: 100%; max-width: 400px; }
+.auth-card .brand { margin-bottom: var(--space-8); }
+.auth-card h1 { font-size: var(--text-2xl); }
+.auth-card .lead { margin: var(--space-2) 0 var(--space-6); color: var(--color-text-2); }
+.auth-card form button[type="submit"] { width: 100%; min-height: 46px; margin-top: var(--space-6); font-size: var(--text-base); }
+.auth-card .alert { margin-top: var(--space-2); }
+.password-field { position: relative; }
+.password-field input { padding-right: 3rem; }
+.password-field .toggle { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 40px; min-height: 36px; padding: 0; border: 0; background: transparent; color: var(--slate-500); }
+.password-field .toggle:hover { background: var(--slate-100); color: var(--color-text); }
+.auth-foot { margin-top: var(--space-8); font-size: var(--text-xs); color: var(--color-muted); display: flex; align-items: center; gap: var(--space-2); }
+.auth-foot .icon { color: var(--color-success-solid); }
+
+@media (min-width: 1024px) {
+    .auth { grid-template-columns: minmax(420px, 46%) 1fr; }
+    .auth-aside {
+        display: flex; flex-direction: column; justify-content: space-between; padding: var(--space-8) 3.5rem;
+        background: linear-gradient(160deg, var(--blue-700) 0%, var(--blue-600) 55%, var(--blue-500) 100%); color: #fff;
+    }
+    .auth-aside .brand { color: #fff; }
+    .auth-aside .brand-mark { background: rgba(255, 255, 255, .16); }
+    .auth-aside h2 { color: #fff; font-size: 2rem; line-height: 1.2; letter-spacing: -.01em; max-width: 18ch; }
+    .auth-aside p { color: rgba(255, 255, 255, .85); max-width: 42ch; margin-top: var(--space-4); }
+    .auth-features { list-style: none; margin: var(--space-8) 0 0; padding: 0; display: grid; gap: var(--space-4); }
+    .auth-features li { display: flex; gap: var(--space-3); align-items: flex-start; color: rgba(255, 255, 255, .92); }
+    .auth-features .icon { width: 36px; height: 36px; padding: 8px; border-radius: 10px; background: rgba(255, 255, 255, .14); color: #fff; }
+    .auth-features strong { display: block; color: #fff; }
+    .auth-aside small { color: rgba(255, 255, 255, .7); }
+    .auth-card .brand { display: none; }
+}
+.auth-card .credit { margin-top: var(--space-2); }

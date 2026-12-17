@@ -1,0 +1,43 @@
+{
+    "name": "wagw/whmcs-addon",
+    "description": "WHMCS addon module 'wagw': event capture, outbox, dispatcher and admin page for the WhatsApp gateway.",
+    "type": "project",
+    "license": "proprietary",
+    "require": {
+        "php": ">=8.2",
+        "ext-curl": "*",
+        "ext-json": "*"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.5",
+        "illuminate/database": "^11.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "WHMCS\\Module\\Addon\\Wagw\\": "modules/addons/wagw/lib/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Wagw\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "phpunit"
+    },
+    "config": {
+        "platform": {
+            "php": "8.2.0"
+        },
+        "sort-packages": true
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true,
+    "authors": [
+        {
+            "name": "Slyker Tech Web Services",
+            "homepage": "https://slykertech.net",
+            "role": "Developer"
+        }
+    ]
+}

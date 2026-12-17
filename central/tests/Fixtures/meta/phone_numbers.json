@@ -1,0 +1,11 @@
+{
+  "data": [
+    {
+      "verified_name": "Example Hosting",
+      "display_phone_number": "+263 77 000 0000",
+      "id": "109876543210987",
+      "quality_rating": "GREEN"
+    }
+  ],
+  "paging": { "cursors": { "before": "QVFIU", "after": "QVFIU" } }
+}

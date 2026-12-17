@@ -1,0 +1,584 @@
+/*
+ * Dashboard behaviour (T-17, ADR-010). Loaded with `defer` from /assets: the CSP forbids inline scripts.
+ *
+ * - Visibility-aware polling of GET /dashboard/poll: every poll interval while the tab is visible, the
+ *   slower hidden interval while it is hidden, paused after the idle limit without user activity; errors
+ *   back off exponentially (capped at 5 minutes). A 401/419 stops polling (session ended).
+ * - Inbox: updates rows in place, inserts new conversations on the first page, keeps the unread total.
+ * - Conversation: appends new messages, updates delivery ticks and the customer service window countdown.
+ * - Composer (T-18): forms marked data-reply are posted with fetch; 201 sent, 202 queued, 4xx shows the
+ *   server's error (window_closed also closes the window box and opens the template picker).
+ * - window.WAGW exposes the CSRF-aware fetch helper.
+ *
+ * All text is set with textContent; nothing from the server is parsed as HTML.
+ */
+(function () {
+    'use strict';
+
+    var body = document.body;
+    if (!body || !body.classList.contains('dash')) {
+        return;
+    }
+
+    var csrfMeta = document.querySelector('meta[name="csrf-token"]');
+    var csrf = csrfMeta ? csrfMeta.getAttribute('content') : '';
+
+    function request(url, options) {
+        options = options || {};
+        var headers = options.headers || {};
+        headers['Accept'] = 'application/json';
+        headers['X-Requested-With'] = 'XMLHttpRequest';
+        if (options.method && options.method !== 'GET') {
+            headers['X-CSRF-TOKEN'] = csrf;
+        }
+        options.headers = headers;
+        options.credentials = 'same-origin';
+        return fetch(url, options);
+    }
+
+    function el(tag, className, text) {
+        var node = document.createElement(tag);
+        if (className) {
+            node.className = className;
+        }
+        if (text !== undefined && text !== null) {
+            node.textContent = String(text);
+        }
+        return node;
+    }
+
+    function formatTime(iso) {
+        if (!iso) {
+            return '';
+        }
+        var d = new Date(iso);
+        if (isNaN(d.getTime())) {
+            return '';
+        }
+        function pad(n) { return n < 10 ? '0' + n : String(n); }
+        return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    }
+
+    function intData(name, fallback) {
+        var v = parseInt(body.getAttribute('data-' + name), 10);
+        return isNaN(v) || v <= 0 ? fallback : v;
+    }
+
+    // ---- unread total -------------------------------------------------------------------------------
+
+    function setUnreadTotal(total) {
+        if (typeof total !== 'number') {
+            return;
+        }
+        // #unread-total in the sidebar plus its copies (mobile tab bar), all marked data-unread-total.
+        Array.prototype.forEach.call(document.querySelectorAll('[data-unread-total]'), function (badge) {
+            badge.textContent = String(total);
+            badge.setAttribute('data-count', String(total));
+        });
+        var base = document.title.replace(/^\(\d+\) /, '');
+        document.title = total > 0 ? '(' + total + ') ' + base : base;
+    }
+
+    // ---- inbox ------------------------------------------------------------------------------------
+
+    function matchesFilter(row) {
+        var filter = body.getAttribute('data-filter') || 'all';
+        var installation = body.getAttribute('data-installation') || '';
+        if (installation !== '' && String(row.installation_id) !== installation) {
+            return false;
+        }
+        if (filter === 'archived') {
+            return row.archived;
+        }
+        if (row.archived) {
+            return false;
+        }
+        if (filter === 'unread') {
+            return row.unread_count > 0;
+        }
+        if (filter === 'read') {
+            return row.unread_count === 0;
+        }
+        if (filter === 'unmatched') {
+            return row.match_status === 'unmatched' || row.match_status === 'ambiguous';
+        }
+        return true;
+    }
+
+    function installationLabel(row) {
+        if (row.installation) {
+            return row.installation;
+        }
+        return row.match_status === 'unmatched' ? 'Unassigned' : 'Both installations';
+    }
+
+    /**
+     * Appends text to node with WhatsApp's *bold* as <strong>, using text nodes only (no HTML parsing).
+     * Mirrors Inbox::whatsappHtml() on the server.
+     */
+    function richText(node, text) {
+        var re = /(^|[^\w*])\*(?=\S)([^*\n]*?\S)\*(?![\w*])/g;
+        var s = String(text || '');
+        var last = 0;
+        var m;
+        while ((m = re.exec(s)) !== null) {
+            var start = m.index + m[1].length;
+            node.appendChild(document.createTextNode(s.slice(last, start)));
+            node.appendChild(el('strong', null, m[2]));
+            last = start + m[2].length + 2;
+        }
+        node.appendChild(document.createTextNode(s.slice(last)));
+        return node;
+    }
+
+    /** Up to two initials for the avatar; '#' for a name that is only a phone number. */
+    function initials(name) {
+        var words = String(name || '').replace(/[^\p{L}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
+        if (!words.length) {
+            return '#';
+        }
+        return (words[0].charAt(0) + (words.length > 1 ? words[words.length - 1].charAt(0) : '')).toUpperCase();
+    }
+
+    function buildConversationRow(row) {
+        var li = el('li', 'conv');
+        li.setAttribute('data-id', String(row.id));
+        var a = el('a');
+        a.href = row.url;
+        var top = el('span', 'conv-top');
+        top.appendChild(el('span', 'conv-name'));
+        var time = el('time', 'conv-time');
+        top.appendChild(time);
+        var mid = el('span', 'conv-mid');
+        mid.appendChild(el('span', 'conv-phone muted'));
+        mid.appendChild(el('span', 'tag tag-inst'));
+        var bottom = el('span', 'conv-bottom');
+        bottom.appendChild(el('span', 'conv-preview'));
+        bottom.appendChild(el('span', 'badge conv-unread'));
+        var avatar = el('span', 'avatar');
+        avatar.setAttribute('aria-hidden', 'true');
+        var main = el('span', 'conv-main');
+        main.appendChild(top);
+        main.appendChild(mid);
+        main.appendChild(bottom);
+        a.appendChild(avatar);
+        a.appendChild(main);
+        li.appendChild(a);
+        return li;
+    }
+
+    function fillConversationRow(li, row) {
+        li.setAttribute('data-last', row.last_message_at || '');
+        li.classList.toggle('is-unread', row.unread_count > 0);
+        li.querySelector('.conv-name').textContent = row.name;
+        var avatar = li.querySelector('.avatar');
+        if (avatar) {
+            avatar.textContent = initials(row.name);
+        }
+        var time = li.querySelector('.conv-time');
+        time.textContent = formatTime(row.last_message_at);
+        time.setAttribute('datetime', row.last_message_at || '');
+        li.querySelector('.conv-phone').textContent = row.phone;
+        li.querySelector('.tag-inst').textContent = installationLabel(row);
+        li.querySelector('.conv-preview').textContent = row.preview || '';
+        var badge = li.querySelector('.conv-unread');
+        badge.textContent = String(row.unread_count);
+        badge.hidden = row.unread_count === 0;
+    }
+
+    function applyInbox(data) {
+        var list = document.getElementById('conversation-list');
+        if (!list || !data.conversations) {
+            return;
+        }
+        var canInsert = body.getAttribute('data-search') !== '1' && body.getAttribute('data-first-page') === '1';
+        // Oldest change first, so the newest ends up on top.
+        data.conversations.slice().reverse().forEach(function (row) {
+            var li = list.querySelector('li.conv[data-id="' + row.id + '"]');
+            if (!li) {
+                if (!canInsert || !matchesFilter(row)) {
+                    return;
+                }
+                li = buildConversationRow(row);
+            }
+            var moved = li.getAttribute('data-last') !== (row.last_message_at || '');
+            fillConversationRow(li, row);
+            if ((moved || !li.parentNode) && matchesFilter(row)) {
+                list.insertBefore(li, list.firstChild);
+            }
+        });
+        var empty = document.getElementById('conversation-empty');
+        if (empty && list.querySelector('li.conv')) {
+            empty.remove();
+        }
+    }
+
+    // ---- conversation ------------------------------------------------------------------------------
+
+    var countdownTimer = null;
+
+    function renderWindow(state) {
+        var box = document.getElementById('window');
+        if (!box || !state) {
+            return;
+        }
+        box.setAttribute('data-open', state.open ? '1' : '0');
+        box.setAttribute('data-expires-at', state.expires_at || '');
+        box.setAttribute('data-seconds-left', String(state.seconds_left || 0));
+        startCountdown();
+    }
+
+    /**
+     * Deadline in client time. The server's seconds_left is anchored to the moment it arrived, so a
+     * skewed client clock cannot stretch or shrink the countdown; expires_at is only a fallback.
+     */
+    function windowDeadline(box) {
+        var secondsLeft = parseInt(box.getAttribute('data-seconds-left'), 10);
+        if (!isNaN(secondsLeft)) {
+            return Date.now() + Math.max(secondsLeft, 0) * 1000;
+        }
+        return Date.parse(box.getAttribute('data-expires-at') || '');
+    }
+
+    function startCountdown() {
+        var box = document.getElementById('window');
+        if (!box) {
+            return;
+        }
+        if (countdownTimer) {
+            clearInterval(countdownTimer);
+        }
+        var expires = windowDeadline(box);
+        function tick() {
+            var left = isNaN(expires) ? 0 : Math.floor((expires - Date.now()) / 1000);
+            var composer = document.getElementById('composer');
+            if (left <= 0) {
+                box.classList.remove('is-open');
+                box.classList.add('is-closed');
+                box.setAttribute('data-open', '0');
+                box.textContent = 'Customer service window closed. Only approved templates can be sent.';
+                if (composer) {
+                    composer.setAttribute('data-window-open', '0');
+                }
+                clearInterval(countdownTimer);
+                countdownTimer = null;
+                return;
+            }
+            var h = Math.floor(left / 3600);
+            var m = Math.floor((left % 3600) / 60);
+            var s = left % 60;
+            function pad(n) { return n < 10 ? '0' + n : String(n); }
+            box.classList.remove('is-closed');
+            box.classList.add('is-open');
+            box.setAttribute('data-open', '1');
+            box.textContent = '';
+            box.appendChild(document.createTextNode('Customer service window open: closes in '));
+            box.appendChild(el('span', 'countdown', pad(h) + ':' + pad(m) + ':' + pad(s)));
+            box.appendChild(document.createTextNode('. Free-form replies are allowed.'));
+            if (composer) {
+                composer.setAttribute('data-window-open', '1');
+            }
+        }
+        tick();
+        if (box.getAttribute('data-open') === '1') {
+            countdownTimer = setInterval(tick, 1000);
+        }
+    }
+
+    function setTick(span, msg) {
+        span.setAttribute('data-tick', msg.tick);
+        span.setAttribute('data-status', msg.status);
+        span.title = msg.label;
+        span.textContent = '';
+        span.appendChild(el('span', 'sr-only', msg.label));
+    }
+
+    function buildMessage(msg) {
+        var li = el('li', 'msg msg-' + msg.direction);
+        li.setAttribute('data-id', String(msg.id));
+        if (msg.body) {
+            li.appendChild(richText(el('div', 'msg-body'), msg.body));
+        } else if (msg.type !== 'text') {
+            li.appendChild(el('div', 'msg-body muted', '[' + msg.type + ']'));
+        }
+        (msg.media || []).forEach(function (media) {
+            var box = el('div', 'msg-media');
+            if (media.url) {
+                var a = el('a', null, media.mime_type || 'Attachment');
+                a.href = media.url;
+                a.target = '_blank';
+                a.rel = 'noopener';
+                box.appendChild(a);
+            } else {
+                box.appendChild(el('span', 'muted', 'Attachment ' + media.status));
+            }
+            li.appendChild(box);
+        });
+        var meta = el('div', 'msg-meta');
+        if (msg.kind === 'notification') {
+            meta.appendChild(el('span', 'msg-kind', 'Notification'));
+        }
+        var time = el('time', null, formatTime(msg.created_at));
+        time.setAttribute('datetime', msg.created_at || '');
+        meta.appendChild(time);
+        if (msg.direction === 'out') {
+            var tick = el('span', 'tick');
+            setTick(tick, msg);
+            meta.appendChild(tick);
+        }
+        if (msg.error_title) {
+            meta.appendChild(el('span', 'msg-error', msg.error_title));
+        }
+        li.appendChild(meta);
+        return li;
+    }
+
+    function applyConversation(data) {
+        var thread = document.getElementById('thread');
+        if (!thread) {
+            return;
+        }
+        (data.messages || []).forEach(function (msg) {
+            var existing = thread.querySelector('li.msg[data-id="' + msg.id + '"]');
+            if (existing) {
+                var t = existing.querySelector('.tick');
+                if (t) {
+                    setTick(t, msg);
+                }
+                return;
+            }
+            thread.appendChild(buildMessage(msg));
+            body.setAttribute('data-last-message-id', String(Math.max(msg.id, intData('last-message-id', 0))));
+        });
+        if ((data.messages || []).length) {
+            var empty = document.getElementById('thread-empty');
+            if (empty) {
+                empty.remove();
+            }
+        }
+        (data.statuses || []).forEach(function (st) {
+            var span = thread.querySelector('li.msg[data-id="' + st.id + '"] .tick');
+            if (span) {
+                setTick(span, st);
+            }
+        });
+        if (data.conversation) {
+            renderWindow(data.conversation.window);
+        }
+    }
+
+    // ---- poller -------------------------------------------------------------------------------------
+
+    var pollUrl = body.getAttribute('data-poll-url');
+    var visibleMs = intData('poll-interval', 10000);
+    var hiddenMs = intData('poll-hidden-interval', 60000);
+    var idleMs = intData('poll-idle-ms', 1800000);
+    var cursor = body.getAttribute('data-poll-cursor') || '';
+    var lastActivity = Date.now();
+    var failures = 0;
+    var timer = null;
+    var inFlight = false;
+    var paused = false;
+    var stopped = false;
+
+    function pollState(text) {
+        var node = document.getElementById('poll-state');
+        if (node) {
+            node.textContent = text;
+        }
+    }
+
+    /** Next delay: visible or hidden interval, doubled per consecutive failure, at most 5 minutes. */
+    function nextDelay() {
+        var base = document.hidden ? hiddenMs : visibleMs;
+        return Math.min(base * Math.pow(2, failures), 300000);
+    }
+
+    function schedule(delay) {
+        if (timer) {
+            clearTimeout(timer);
+        }
+        if (stopped) {
+            return;
+        }
+        timer = setTimeout(poll, delay === undefined ? nextDelay() : delay);
+    }
+
+    function poll() {
+        timer = null;
+        if (stopped || inFlight) {
+            return;
+        }
+        if (Date.now() - lastActivity > idleMs) {
+            paused = true;
+            pollState('Updates paused while you are away. Move the mouse or press a key to resume.');
+            return;
+        }
+        var params = new URLSearchParams();
+        if (cursor) {
+            params.set('since', cursor);
+        }
+        var conversationId = body.getAttribute('data-conversation-id');
+        if (conversationId && body.getAttribute('data-live') === '1') {
+            params.set('conversation', conversationId);
+            params.set('after', body.getAttribute('data-last-message-id') || '0');
+        }
+        inFlight = true;
+        request(pollUrl + '?' + params.toString())
+            .then(function (res) {
+                if (res.status === 401 || res.status === 419) {
+                    stopped = true;
+                    pollState('Your session has ended. Reload the page to sign in again.');
+                    return null;
+                }
+                if (!res.ok) {
+                    throw new Error('poll ' + res.status);
+                }
+                return res.json();
+            })
+            .then(function (data) {
+                if (!data) {
+                    return;
+                }
+                failures = 0;
+                cursor = data.cursor || cursor;
+                setUnreadTotal(data.unread_total);
+                applyInbox(data);
+                applyConversation(data);
+                pollState(data.more ? 'Many updates arrived: reload the page to see all of them.' : '');
+            })
+            .catch(function () {
+                failures += 1;
+                pollState('Connection problem; retrying.');
+            })
+            .then(function () {
+                inFlight = false;
+                schedule();
+            });
+    }
+
+    function activity() {
+        lastActivity = Date.now();
+        if (paused && !document.hidden) {
+            paused = false;
+            pollState('');
+            schedule(0);
+        }
+    }
+
+    ['mousemove', 'keydown', 'touchstart', 'scroll', 'click'].forEach(function (name) {
+        window.addEventListener(name, activity, { passive: true });
+    });
+
+    document.addEventListener('visibilitychange', function () {
+        if (document.hidden) {
+            schedule(); // slow down to the hidden interval
+        } else {
+            activity();
+            if (!paused) {
+                schedule(0); // catch up straight away when the tab comes back
+            }
+        }
+    });
+
+    // ---- composer (T-18) ---------------------------------------------------------------------------
+
+    function composerStatus(text, isError) {
+        var node = document.getElementById('composer-status');
+        if (node) {
+            node.textContent = text || '';
+            node.classList.toggle('is-error', !!isError);
+        }
+    }
+
+    function windowClosed() {
+        var composer = document.getElementById('composer');
+        if (composer) {
+            composer.setAttribute('data-window-open', '0');
+        }
+        renderWindow({ open: false, expires_at: '', seconds_left: 0 });
+        var picker = document.getElementById('template-picker');
+        if (picker) {
+            picker.open = true;
+        }
+    }
+
+    function appendSent(row) {
+        var thread = document.getElementById('thread');
+        if (!thread || !row || body.getAttribute('data-live') !== '1') {
+            return;
+        }
+        if (!thread.querySelector('li.msg[data-id="' + row.id + '"]')) {
+            thread.appendChild(buildMessage(row));
+        }
+        var empty = document.getElementById('thread-empty');
+        if (empty) {
+            empty.remove();
+        }
+    }
+
+    function submitReply(event) {
+        var form = event.target;
+        if (!form || !form.hasAttribute || !form.hasAttribute('data-reply')) {
+            return;
+        }
+        event.preventDefault();
+        var button = form.querySelector('button[type="submit"]');
+        if (button) {
+            if (button.disabled) {
+                return;
+            }
+            button.disabled = true;
+        }
+        composerStatus('Sending...', false);
+        request(form.action, { method: 'POST', body: new FormData(form) })
+            .then(function (res) {
+                return res.json().catch(function () { return {}; }).then(function (data) {
+                    return { status: res.status, data: data };
+                });
+            })
+            .then(function (r) {
+                if (r.status === 201 || r.status === 202) {
+                    form.reset();
+                    appendSent(r.data.message);
+                    composerStatus(r.status === 201 ? 'Sent.' : 'Queued: it will be sent shortly.', false);
+                    schedule(0);
+                    return;
+                }
+                if (r.status === 401 || r.status === 419) {
+                    composerStatus('Your session has ended. Reload the page to sign in again.', true);
+                    return;
+                }
+                var error = (r.data && r.data.error) || {};
+                if (error.code === 'window_closed') {
+                    windowClosed();
+                }
+                if (r.data && r.data.message && r.data.message.id) {
+                    appendSent(r.data.message);
+                }
+                composerStatus(error.message || ('The message could not be sent (' + r.status + ').'), true);
+            })
+            .catch(function () {
+                composerStatus('Connection problem: the message may not have been sent. Check the thread before retrying.', true);
+            })
+            .then(function () {
+                if (button) {
+                    button.disabled = false;
+                }
+            });
+    }
+
+    document.addEventListener('submit', submitReply);
+
+    startCountdown();
+    if (pollUrl) {
+        schedule();
+    }
+
+    window.WAGW = {
+        csrf: csrf,
+        request: request,
+        pollNow: function () { schedule(0); },
+        intervals: { visible: visibleMs, hidden: hiddenMs, idle: idleMs }
+    };
+})();
