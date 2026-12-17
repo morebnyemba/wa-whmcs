@@ -7,7 +7,7 @@
 #
 # Required environment:
 #   DEPLOY_SSH     ssh target, e.g. cpuser@server.example.com (key-based auth)
-#   APP_URL        public URL, e.g. https://messages.example.com
+#   APP_URL        public URL, e.g. https://wagw-central.credible.host
 # Optional:
 #   DEPLOY_ROOT    remote app root (default: ~/wagw)
 #   REMOTE_PHP     remote PHP 8.3+ binary (default: php); use the path hostcheck.php recommends

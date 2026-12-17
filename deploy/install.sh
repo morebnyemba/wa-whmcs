@@ -11,7 +11,7 @@
 #
 # Options (all optional; you are asked for anything missing unless --non-interactive):
 #   --dir=PATH            app root, outside public_html (default: ~/wagw)
-#   --url=URL             public https URL of the dashboard, e.g. https://messages.example.com
+#   --url=URL             public https URL of the dashboard, e.g. https://wagw-central.credible.host
 #   --php=PATH            PHP 8.3+ CLI binary (default: auto-detect cPanel EA-PHP, then `php`)
 #   --db-host=HOST  --db-port=PORT  --db-name=NAME  --db-user=USER
 #                         MySQL/MariaDB database created in cPanel > MySQL Databases.
@@ -232,7 +232,7 @@ smoke_test() {
 do_install() {
   step "Configuration"
   ask URL "Dashboard URL (https://...)" ""
-  [[ "$URL" =~ ^https?://[^/]+$ ]] || die "--url must be like https://messages.example.com (no path, no trailing slash)"
+  [[ "$URL" =~ ^https?://[^/]+$ ]] || die "--url must be like https://wagw-central.credible.host (no path, no trailing slash)"
   [[ "$URL" =~ ^https:// ]] || warn "the URL is not https; sessions use secure cookies, so sign-in needs https in production"
   if [ "$DB_DRIVER" = "mysql" ]; then
     ask DB_NAME "MySQL database name (cPanel prefixes it, e.g. cpuser_wagw)" ""

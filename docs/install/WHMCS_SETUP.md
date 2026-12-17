@@ -47,7 +47,7 @@ Configuration > System Settings > **Addon Modules** > *WhatsApp Gateway* > **Act
 
 | Setting | Value |
 |---|---|
-| Central URL | the dashboard URL, e.g. `https://messages.example.com` (https, no path) |
+| Central URL | the dashboard URL, e.g. `https://wagw-central.credible.host` (https, no path) |
 | Installation ID | from the dashboard |
 | Signing secret | from the dashboard |
 | SSO secret | from the dashboard (optional: enables one-click sign-in to the inbox) |

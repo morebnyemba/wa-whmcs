@@ -6,16 +6,18 @@
 # outside public_html and runs install.sh. Every option it does not know is passed on to install.sh,
 # so the same command installs the first time and upgrades after that.
 #
-#   curl -fsSL <bootstrap URL> | bash                         latest release, asks the install questions
-#   curl -fsSL <bootstrap URL> | bash -s -- --upgrade         install the latest release as an upgrade
-#   bash bootstrap.sh --version=0.1.0 --url=https://messages.example.com
+#   curl -fsSL https://raw.githubusercontent.com/morebnyemba/wa-whmcs/main/deploy/bootstrap.sh | bash
+#                                     latest release, asks the install questions
+#   curl -fsSL …/bootstrap.sh | bash -s -- --upgrade      install the latest release as an upgrade
+#   bash bootstrap.sh --version=0.1.0 --url=https://wagw-central.credible.host
 #
 # Where the package comes from (one of):
 #   (default)             GitHub Releases of --repo (default morebnyemba/wa-whmcs), --version=latest|X.Y.Z
 #   --package=PATH|URL    a wagw-central-X.Y.Z.tar.gz you host yourself; a URL needs --sha256=HEX,
 #                         a local file is checked against a SHA256SUMS beside it, or --sha256=HEX
 #
-# Private repository: export a GitHub token that can read the repository's contents first, e.g.
+# The repository is public, so no token is needed. If it is made private, export a GitHub token that can
+# read the repository's contents first, e.g.
 #   read -rs GITHUB_TOKEN && export GITHUB_TOKEN
 # (never put the token on the command line, where it lands in shell history and the process list).
 # Without the variable you are asked for it when a terminal is attached.
@@ -44,7 +46,7 @@ main() {
       --php=*) PHP_BIN="${1#*=}"; PASS+=("$1") ;;
       --download-only) DOWNLOAD_ONLY=1 ;;
       --token=*) die "do not pass the token on the command line; export GITHUB_TOKEN instead" ;;
-      -h|--help) sed -n '2,29p' "${BASH_SOURCE[0]:-$0}" 2>/dev/null || echo "see deploy/bootstrap.sh in the repository"; exit 0 ;;
+      -h|--help) sed -n '2,31p' "${BASH_SOURCE[0]:-$0}" 2>/dev/null || echo "see deploy/bootstrap.sh in the repository"; exit 0 ;;
       --) shift; PASS+=("$@"); break ;;
       *) PASS+=("$1") ;;
     esac

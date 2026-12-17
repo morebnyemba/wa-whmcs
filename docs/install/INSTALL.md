@@ -2,7 +2,7 @@
 
 The central dashboard is the Laravel app that sends WhatsApp notifications, receives replies and hosts the inbox.
 It runs on **one cPanel account** (the WHMCS-1 account in the architecture) on a subdomain such as
-`messages.example.com`. No VPS, Redis, queue worker or Node is needed: a one-minute cron does the background work.
+`wagw-central.credible.host`. No VPS, Redis, queue worker or Node is needed: a one-minute cron does the background work.
 
 *Developed by Slyker Tech Web Services, https://slykertech.net*
 
@@ -18,7 +18,7 @@ After this guide, configure each WHMCS site with [WHMCS_SETUP.md](WHMCS_SETUP.md
 | PHP | 8.3 or 8.4 CLI with: ctype, curl, dom, fileinfo, mbstring, openssl, pdo_mysql, sodium (argon2), tokenizer, xml |
 | Database | MySQL 8 or MariaDB 10.6+ |
 | Cron | every minute (every 5 minutes works, with slower delivery) |
-| Subdomain | e.g. `messages.example.com`, with AutoSSL (https is required) |
+| Subdomain | e.g. `wagw-central.credible.host`, with AutoSSL (https is required) |
 | Package | `wagw-central-<version>.tar.gz` (build it with `deploy/package.sh`, see the end of this guide) |
 
 ---
@@ -35,26 +35,26 @@ cPanel > **MySQL Databases**:
 
 ### Quickest: the bootstrapper (one command)
 
-In cPanel > **Terminal** (or SSH). The repository is private, so first give the session a GitHub token that
-can read it (a fine-grained token with **Contents: read-only** on this repository only). Type it at the hidden
-prompt, so it never lands in your shell history (and `curl -K -` keeps it out of the process list, which other
-users on a shared server can see):
+In cPanel > **Terminal** (or SSH), from your home folder:
 
 ```bash
-read -rs GITHUB_TOKEN && export GITHUB_TOKEN
-printf 'header = "Authorization: Bearer %s"\n' "$GITHUB_TOKEN" | curl -fsSL -K - \
-  https://raw.githubusercontent.com/morebnyemba/wa-whmcs/main/deploy/bootstrap.sh -o bootstrap.sh
-bash bootstrap.sh                      # latest release; asks the questions below
+curl -fsSL https://raw.githubusercontent.com/morebnyemba/wa-whmcs/main/deploy/bootstrap.sh | bash -s -- \
+  --url=https://wagw-central.credible.host --install-cron
 ```
 
-The bootstrapper downloads `wagw-central-<version>.tar.gz` and `SHA256SUMS` from the repository's latest GitHub
-Release, refuses the package if its SHA-256 doesn't match, unpacks it to `~/wagw-installer/`, then runs
-`install.sh`. Every `install.sh` option works on it too, for example
-`bash bootstrap.sh --version=0.1.0 --url=https://messages.example.com --install-cron`, and
-`bash bootstrap.sh --upgrade` installs the latest release over an existing install. Other options:
-`--package=URL --sha256=HEX` for a package you host yourself, `--download-only` to unpack without installing.
-If the repository is ever made public, the token lines can be dropped and it becomes
-`curl -fsSL https://raw.githubusercontent.com/morebnyemba/wa-whmcs/main/deploy/bootstrap.sh | bash`.
+The bootstrapper downloads `wagw-central-<version>.tar.gz` and `SHA256SUMS` from the latest
+[GitHub Release](https://github.com/morebnyemba/wa-whmcs/releases), refuses the package if its SHA-256 doesn't
+match, unpacks it to `~/wagw-installer/`, then runs `install.sh`, which asks the questions below. Every
+`install.sh` option works on it too. Later:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/morebnyemba/wa-whmcs/main/deploy/bootstrap.sh | bash -s -- --upgrade
+```
+
+Other options: `--version=0.1.0` to pin a release, `--package=URL --sha256=HEX` for a package you host yourself,
+`--download-only` to unpack without installing. Prefer to read a script before running it? Download it with
+`curl -fsSLO …/bootstrap.sh`, read it, then `bash bootstrap.sh --url=https://wagw-central.credible.host`.
+(If the repository is ever made private again, `export GITHUB_TOKEN` with a read-only token first.)
 
 ### Or: upload the package yourself
 
@@ -70,7 +70,7 @@ bash install.sh
 
 The installer asks for:
 
-- the dashboard URL, e.g. `https://messages.example.com`
+- the dashboard URL, e.g. `https://wagw-central.credible.host`
 - the database name, user and password from step 1
 - the email of the first super admin, then that admin's password (twice)
 
@@ -87,7 +87,7 @@ Useful options: `--dir=~/wagw`, `--php=/opt/cpanel/ea-php83/root/usr/bin/php`, `
 Non-interactive example:
 
 ```bash
-WAGW_DB_PASSWORD='…' bash install.sh --non-interactive --yes --url=https://messages.example.com \
+WAGW_DB_PASSWORD='…' bash install.sh --non-interactive --yes --url=https://wagw-central.credible.host \
   --db-name=cpuser_wagw --db-user=cpuser_wagw --admin-email=you@example.com --install-cron
 # then create the admin:  cd ~/wagw/current && php artisan wagw:admin:create you@example.com
 ```
@@ -96,11 +96,11 @@ WAGW_DB_PASSWORD='…' bash install.sh --non-interactive --yes --url=https://mes
 
 cPanel > **Domains** > Create A New Domain (or edit the existing subdomain):
 
-- Domain: `messages.example.com`
+- Domain: `wagw-central.credible.host`
 - **Document Root**: `wagw/current/public` (untick "Share document root" if shown)
 
-Then cPanel > **SSL/TLS Status** > **Run AutoSSL**. Open `https://messages.example.com/up` (it should load) and
-`https://messages.example.com/login`, and sign in with the admin from step 2.
+Then cPanel > **SSL/TLS Status** > **Run AutoSSL**. Open `https://wagw-central.credible.host/up` (it should load) and
+`https://wagw-central.credible.host/login`, and sign in with the admin from step 2.
 
 > If your host does not allow a document root outside `public_html`, ask them to allow it or to symlink the
 > subdomain folder to `~/wagw/current/public`. Never put the whole app inside `public_html`: only `public/` may be
@@ -125,7 +125,7 @@ In Meta Business Suite / developers.facebook.com:
    for the Cloud API (the number must not be active in the WhatsApp phone app).
 2. A **System User** with a permanent access token that has `whatsapp_business_messaging` and
    `whatsapp_business_management` on the WABA.
-3. **Webhook**: callback URL `https://messages.example.com/webhooks/meta`, verify token = the
+3. **Webhook**: callback URL `https://wagw-central.credible.host/webhooks/meta`, verify token = the
    `WAGW_META_VERIFY_TOKEN` value in `~/wagw/shared/.env`. Subscribe to the **messages** and
    **message_template_status_update** fields.
 

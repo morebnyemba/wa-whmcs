@@ -7,10 +7,18 @@ inbox for replies, across one or more WHMCS installations, on existing cPanel ho
 |---|---|
 | Central dashboard (Laravel) | `central/` |
 | WHMCS addon module | `whmcs-addon/modules/addons/wagw/` |
-| Installer and packaging | `deploy/install.sh`, `deploy/package.sh` |
+| Installer, bootstrapper and packaging | `deploy/install.sh`, `deploy/bootstrap.sh`, `deploy/package.sh` |
 | Host check | `tools/hostcheck/hostcheck.php` |
 
-**Get started:** build the packages with `deploy/package.sh`, then follow
+**Install the central dashboard** on a cPanel account (cPanel > Terminal):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/morebnyemba/wa-whmcs/main/deploy/bootstrap.sh | bash -s -- \
+  --url=https://wagw-central.credible.host --install-cron
+```
+
+It downloads the latest [release](https://github.com/morebnyemba/wa-whmcs/releases), checks its SHA-256 and runs
+the installer. The WHMCS addon zip is attached to the same release. Full steps:
 [docs/install/INSTALL.md](docs/install/INSTALL.md) (central dashboard) and
 [docs/install/WHMCS_SETUP.md](docs/install/WHMCS_SETUP.md) (each WHMCS site).
 Recommended WhatsApp templates: [docs/templates/WHATSAPP_TEMPLATES.md](docs/templates/WHATSAPP_TEMPLATES.md).
