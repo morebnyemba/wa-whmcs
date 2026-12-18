@@ -39,6 +39,12 @@ class FakeGateway implements WhatsAppGateway
     /** @var array<string, list<array<string, mixed>>> WABA id => subscribed apps */
     private array $subscribed = [];
 
+    /** @var list<array<string, mixed>> templates submitted with createTemplate (tests only) */
+    public array $created = [];
+
+    /** @var array<string, string> template name => error title Meta answers when it is submitted (tests only) */
+    public array $refuseTemplates = [];
+
     /** @var array<string, string> phone number id => PIN it was registered with (tests only) */
     public array $registered = [];
 
@@ -180,6 +186,19 @@ class FakeGateway implements WhatsAppGateway
         $this->nextCall();
 
         return $this->templates[$wabaId] ?? [];
+    }
+
+    public function createTemplate(string $wabaId, array $template): array
+    {
+        $this->nextCall();
+        if (isset($this->refuseTemplates[$template['name'] ?? ''])) {
+            throw new GatewayException(new MetaError(ErrorClassifier::CLASS_TERMINAL, 100, $this->refuseTemplates[$template['name']], 400));
+        }
+        $id = (string) (990000000000000 + count($this->created) + 1);
+        $this->created[] = ['waba_id' => $wabaId] + $template;
+        $this->templates[$wabaId][] = ['id' => $id, 'status' => 'PENDING', 'quality_score' => null] + $template;
+
+        return ['id' => $id, 'status' => 'PENDING', 'category' => $template['category'] ?? null];
     }
 
     public function phoneInfo(string $phoneNumberId): array

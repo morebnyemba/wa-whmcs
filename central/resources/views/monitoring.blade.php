@@ -30,7 +30,7 @@
         </div>
         <div class="stat {{ $s['meta']['auth_failing'] ? 'is-bad' : ($s['meta']['paused_until'] ? 'is-warn' : 'is-ok') }}">
             <span class="stat-head"><x-icon name="key" /> Meta connection</span>
-            <span class="stat-value">{{ $s['meta']['auth_failing'] ? 'Token failing' : ($s['meta']['paused_until'] ? 'Paused' : 'Connected') }}</span>
+            <span class="stat-value">{{ $s['meta']['auth_failing'] ? 'Token failing' : ($s['meta']['paused_until'] ? 'Paused' : ($s['meta']['last_ok_at'] ? 'Connected' : 'Not used yet')) }}</span>
             <span class="stat-sub">Last OK {{ $s['meta']['last_ok_at'] ?? 'never' }}</span>
         </div>
         <div class="stat {{ $limit['limit'] > 0 && $limit['count'] * 100 >= $limit['limit'] * 80 ? 'is-warn' : 'is-ok' }}">

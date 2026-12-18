@@ -4,6 +4,7 @@ namespace App\Domain\Settings;
 
 use App\Domain\Admin\Admin;
 use App\Domain\Audit\Audit;
+use App\Domain\Monitoring\SystemStatus;
 use App\Domain\WhatsApp\GatewayException;
 use App\Domain\WhatsApp\NumberRegistry;
 use App\Domain\WhatsApp\WhatsAppGateway;
@@ -180,6 +181,8 @@ class MetaSettings
         } catch (GatewayException $e) {
             return ['ok' => false, 'message' => 'Meta refused the request: '.$e->error->title.' ('.$e->error->class.'). Check the access token and the account ID.', 'numbers' => []];
         }
+
+        SystemStatus::put('meta.last_ok', ['at' => now()->toIso8601String(), 'source' => 'settings_test']);
 
         return ['ok' => true, 'message' => 'Connected to Meta. '.count($list).' phone '.(count($list) === 1 ? 'number' : 'numbers').' on this account.', 'numbers' => $list];
     }

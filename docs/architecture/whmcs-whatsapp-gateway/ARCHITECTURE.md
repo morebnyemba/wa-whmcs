@@ -52,7 +52,7 @@ intake:
   - **The event list assumes WHMCS hooks that don't exist.** There are no overdue, payment-failed or domain-expiry hooks. Those events come from `InvoicePaymentReminder` and `EmailPreSend` instead.
   - **No consent model in the brief.** WhatsApp requires opt-in, so we added a recipient and consent policy (ADR-012).
   - **Separate `outbound_queue`, `api_credentials` and `contact_identities` tables would duplicate state.** They are merged.
-  - **No template authoring inside the app.** Templates are created in WhatsApp Manager; the app syncs and maps them.
+  - **No template authoring inside the app.** Templates are created in WhatsApp Manager; the app syncs and maps them. The one exception is submitting the shipped recommended templates for review (ADR-014).
   - **Notification rules live in one place (central), not split between the addon and central.**
   - **The SSO token is POSTed, not put in a URL, and ships after local login.**
 - **Top risks**:
@@ -73,7 +73,7 @@ intake:
 ### 2.2 Non-goals
 - SMS, email, Telegram or any other channel; no generic multi-channel router.
 - Marketing campaigns, bulk broadcasts, promotional templates.
-- Authoring WhatsApp templates inside the app. Templates are created and approved in Meta WhatsApp Manager and only synced here.
+- Authoring WhatsApp templates inside the app. Templates are created and approved in Meta WhatsApp Manager and synced here; the app can only submit its own recommended templates for review (ADR-014).
 - Conversation assignment, internal notes, agent analytics, SLA timers (later, optional).
 - Replacing WHMCS support tickets; a CRM; public sign-up; multi-company billing; SaaS multi-tenancy.
 - Real-time push (WebSockets or SSE). The dashboard polls.
@@ -1593,6 +1593,16 @@ Rollback: `ln -sfn releases/PREVIOUS_TS current`. Migrations are additive (§7.5
 - **Decision**: Option 2. `App\Domain\Settings\MetaSettings` stores `access_token`, `app_secret`, `verify_token` and `waba_id` encrypted with `APP_KEY` (Laravel `Crypt`), and `AppServiceProvider::boot` copies the stored values over `config('wagw.meta.*')` before the gateway is built. Settings > WhatsApp (super admins, `can:manage-settings`) is write-only for secrets: the page shows whether each value is set, where it comes from (dashboard or `.env`) and who changed it when, never the value. A new verify token is shown once. Every change is audited without values. The page loads no script, like Settings > Installations. The same page lists the WABA's phone numbers and registers one (`NumberRegistry`, shared with `wagw:number:add`).
 - **Addendum (2026-12-17, 0.2.1)**: The page also walks through what Meta needs before it delivers anything ("Register and connect"): `MetaOnboarding` checks and creates the app's subscription to the WABA (`GET`/`POST /{waba-id}/subscribed_apps`), registers a number with the Cloud API (`POST /{phone-number-id}/register` with the 6-digit two-step PIN; the PIN is never stored, flashed to the session or logged, and the route is throttled because Meta allows 10 attempts per 72 h), and self-tests the public webhook URL with Meta's user agent to detect hosting firewalls or bot challenges answering instead of the app. Endpoints checked against Meta's docs on 2026-12-17 (registration reference; WhatsApp webhooks guide for `subscribed_apps`).
 - **Consequences**: Any super admin can change where messages go, so the role stays small. Losing or rotating `APP_KEY` makes the stored values unreadable: they are ignored (the `.env` fallback applies) and must be entered again. Backups contain the values encrypted. One small indexed read per request. No migration rewrites existing data (additive table).
+
+### ADR-014: Submit the recommended templates to Meta from the dashboard
+- **Status**: Accepted (2026-12-19, requested by the operator). Amends the §1 scope line and the §12 pushback "No template authoring inside the app".
+- **Context**: The app ships 14 recommended UTILITY templates (`resources/templates/whatsapp-library.json`), one per notifiable event. Operators had to retype each into WhatsApp Manager, a slow and error-prone step (placeholders out of order, examples missing) before any notification could go out. Meta exposes template creation on the same token scope the app already uses for sync (`whatsapp_business_management`).
+- **Options considered**:
+  1. Keep sync-only. No new write path to Meta, but the slow manual step stays.
+  2. **Submit only the library templates, then sync.** One button; Meta still reviews each; the app never edits or deletes templates and never authors free-form ones.
+  3. Full template authoring and editing in the app. Duplicates WhatsApp Manager, and drift between the two editors is likely.
+- **Decision**: Option 2. `App\Domain\Templates\TemplateSubmitter` syncs first, then creates each library template whose name and language are not yet on the WABA (any status) with `POST /{waba-id}/message_templates` (`WhatsAppGateway::createTemplate`; header, body with one example per positional placeholder, footer; `parameter_format: positional`), then syncs again so the new templates appear with Meta's status. Meta remains the source of truth: `message_templates` is only written by `TemplateSync`. One refusal does not stop the others; refusals are shown to the admin and the action is audited (`templates_submitted`, names only). The route is `can:manage-settings` and throttled to 3 per minute. Request shapes checked against Meta's templates overview, components and create-template reference on 2026-12-19; Meta allows 100 creations per hour per account, well above 14. `[VERIFY]` Meta documents no error for a duplicate name and language, which is why existing templates are skipped by name and language rather than relying on Meta to refuse them.
+- **Consequences**: A super admin can create templates on the business account from the dashboard, limited to the reviewed library wording. A template Meta re-categorises (for example UTILITY to MARKETING) arrives through the normal sync with its new category. Editing or deleting templates stays in WhatsApp Manager.
 
 ## 12. Risks and Trade-offs
 

@@ -206,6 +206,11 @@ class CloudApiGateway implements WhatsAppGateway
         return $all;
     }
 
+    public function createTemplate(string $wabaId, array $template): array
+    {
+        return $this->call(fn () => $this->http($this->sendTimeout)->post($this->path($wabaId, 'message_templates'), $template));
+    }
+
     public function phoneInfo(string $phoneNumberId): array
     {
         return $this->call(fn () => $this->http($this->sendTimeout)->get($this->path($phoneNumberId), [

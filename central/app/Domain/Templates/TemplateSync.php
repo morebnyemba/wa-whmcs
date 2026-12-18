@@ -47,6 +47,9 @@ class TemplateSync
             $this->apply($waba, $remote, $report);
         }
 
+        if ($wabas !== []) {
+            SystemStatus::put('meta.last_ok', ['at' => now()->toIso8601String(), 'source' => 'template_sync']);
+        }
         SystemStatus::put('templates.last_sync', [
             'at' => now()->toIso8601String(),
             'created' => $report['created'],

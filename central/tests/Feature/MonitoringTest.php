@@ -102,6 +102,14 @@ class MonitoringTest extends TestCase
 
     // ---- access and scope --------------------------------------------------------------------------------
 
+    public function test_meta_card_says_not_used_yet_until_the_first_successful_call(): void
+    {
+        $this->actingAs($this->admin())->get('/monitoring')->assertOk()->assertSee('Not used yet');
+
+        SystemStatus::put('meta.last_ok', ['at' => now()->toIso8601String()]);
+        $this->actingAs($this->admin())->get('/monitoring')->assertOk()->assertSee('Connected')->assertDontSee('Not used yet');
+    }
+
     public function test_guests_are_redirected_to_login(): void
     {
         $this->get('/monitoring')->assertRedirect('/login');

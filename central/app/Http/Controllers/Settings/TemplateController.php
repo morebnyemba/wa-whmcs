@@ -7,6 +7,7 @@ use App\Domain\Audit\Audit;
 use App\Domain\Monitoring\SystemStatus;
 use App\Domain\Notifications\NotificationRule;
 use App\Domain\Templates\MessageTemplate;
+use App\Domain\Templates\TemplateSubmitter;
 use App\Domain\Templates\TemplateSync;
 use App\Domain\WhatsApp\GatewayException;
 use App\Http\Controllers\Controller;
@@ -14,11 +15,12 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 use InvalidArgumentException;
+use RuntimeException;
 
 /** /settings/templates: synced templates, "sync now", parameter maps with preview (super_admin, §8.1, FR-5). */
 class TemplateController extends Controller
 {
-    public function index(): View
+    public function index(TemplateSubmitter $submitter): View
     {
         $templates = MessageTemplate::query()->orderBy('name')->orderBy('language')->get();
         $rules = NotificationRule::query()->with('installation:id,name')
@@ -29,6 +31,7 @@ class TemplateController extends Controller
             'templates' => $templates,
             'rulesByTemplate' => $rules,
             'lastSync' => SystemStatus::query()->find('templates.last_sync')?->value,
+            'libraryMissing' => ($waba = $submitter->wabaId()) !== null ? count($submitter->missing($waba)) : null,
         ]);
     }
 
@@ -50,6 +53,36 @@ class TemplateController extends Controller
             'Synced: %d new, %d updated, %d deleted, %d rule(s) disabled.',
             $report['created'], $report['updated'], $report['deleted'], $report['rules_disabled'],
         ));
+    }
+
+    /** Submits the recommended templates that are not on the WABA yet for Meta's review (ADR-014). */
+    public function submit(Request $request, TemplateSubmitter $submitter): RedirectResponse
+    {
+        /** @var Admin|null $admin */
+        $admin = $request->user() instanceof Admin ? $request->user() : null;
+
+        try {
+            $report = $submitter->submit($admin);
+        } catch (RuntimeException $e) {
+            return redirect()->route('settings.templates')->withErrors(['submit' => $e->getMessage()]);
+        } catch (GatewayException $e) {
+            return redirect()->route('settings.templates')->withErrors(['submit' => 'Could not reach Meta: '.$e->error->title]);
+        }
+
+        if ($report['failed'] !== []) {
+            $lines = [];
+            foreach ($report['failed'] as $name => $reason) {
+                $lines[] = "{$name}: {$reason}";
+            }
+
+            return redirect()->route('settings.templates')
+                ->with('status', $report['submitted'] !== [] ? sprintf('Submitted %d template(s) for review.', count($report['submitted'])) : null)
+                ->withErrors(['submit' => 'Meta refused '.count($report['failed']).' template(s): '.implode('; ', $lines)]);
+        }
+
+        return redirect()->route('settings.templates')->with('status', $report['submitted'] === []
+            ? 'All recommended templates are already in your WhatsApp account. Nothing to submit.'
+            : sprintf('Submitted %d template(s) to Meta for review. They show as PENDING until Meta approves them (usually minutes, sometimes up to 24 hours).', count($report['submitted'])));
     }
 
     public function update(Request $request, MessageTemplate $template, TemplateSync $sync): RedirectResponse

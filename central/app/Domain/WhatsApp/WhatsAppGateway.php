@@ -47,6 +47,14 @@ interface WhatsAppGateway
     public function listTemplates(string $wabaId): array;
 
     /**
+     * Submits a new message template for Meta's review: POST /{waba-id}/message_templates (ADR-014).
+     *
+     * @param  array<string, mixed>  $template  name, language, category, parameter_format, components
+     * @return array<string, mixed> id, status (e.g. PENDING, APPROVED, REJECTED), category
+     */
+    public function createTemplate(string $wabaId, array $template): array;
+
+    /**
      * @return array<string, mixed> id, display_phone_number, verified_name, quality_rating, ...
      */
     public function phoneInfo(string $phoneNumberId): array;

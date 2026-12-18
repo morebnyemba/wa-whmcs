@@ -5,8 +5,8 @@
     @include('partials.settings-nav', ['section' => 'templates'])
     @php($approved = $templates->where('meta_status', 'APPROVED')->count())
     <x-page-header title="Templates" icon="file-text" eyebrow="Settings">
-        Templates are created and approved in WhatsApp Manager and mirrored here (daily at 03:00 and on template webhooks).
-        Recommended wording for every event is in the template guide (docs/templates/WHATSAPP_TEMPLATES.md).
+        Templates are approved by Meta and mirrored here (daily at 03:00 and on template webhooks). Create your own in
+        WhatsApp Manager, or submit the {{ count(\App\Domain\Templates\TemplateLibrary::all()) }} recommended ones for review with one click.
         <x-slot:meta>
             <span class="meta-chip is-blue"><x-icon name="file-text" /> <strong>{{ $templates->count() }}</strong> synced</span>
             <span class="meta-chip is-green"><x-icon name="check-circle" /> <strong>{{ $approved }}</strong> approved</span>
@@ -14,6 +14,12 @@
             @if ($lastSync)<span class="meta-chip"><x-icon name="refresh" /> Last sync: {{ $lastSync['at'] ?? 'unknown' }}</span>@endif
         </x-slot:meta>
         <x-slot:actions>
+            @if ($libraryMissing)
+                <form method="POST" action="{{ route('settings.templates.submit') }}" class="inline">
+                    @csrf
+                    <button type="submit"><x-icon name="send" /> Submit {{ $libraryMissing }} recommended to Meta</button>
+                </form>
+            @endif
             <form method="POST" action="{{ route('settings.templates.sync') }}" class="inline">
                 @csrf
                 <button type="submit"><x-icon name="refresh" /> Sync from Meta now</button>
@@ -24,7 +30,7 @@
     @include('partials.flash')
 
     @if ($templates->isEmpty())
-        <div class="card"><div class="empty"><x-icon name="file-text" /><strong>No templates yet.</strong><span>Use “Sync from Meta now”.</span></div></div>
+        <div class="card"><div class="empty"><x-icon name="file-text" /><strong>No templates yet.</strong><span>Use “Sync from Meta now”, or submit the recommended templates to Meta.</span></div></div>
     @else
         <div class="card-grid template-grid">
             @foreach ($templates as $template)

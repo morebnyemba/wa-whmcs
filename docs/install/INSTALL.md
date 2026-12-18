@@ -189,8 +189,9 @@ comes from. Set `WAGW_META_MESSAGING_LIMIT` (your current tier) and `WAGW_ALERT_
 
    Without `--installation` the number is shared by every WHMCS site (the decided setup, ADR-007). It then shows under
    *Settings > Installations > WhatsApp numbers*.
-3. Create the message templates in WhatsApp Manager using [WHATSAPP_TEMPLATES.md](WHATSAPP_TEMPLATES.md), then
-   **Settings > Templates > Sync from Meta now**.
+3. **Settings > Templates > Submit recommended to Meta** sends the 14 recommended templates for Meta's review
+   (wording in [WHATSAPP_TEMPLATES.md](../templates/WHATSAPP_TEMPLATES.md)). They show as PENDING until Meta approves them, usually
+   within minutes; **Sync from Meta now** refreshes their status. Templates of your own are created in WhatsApp Manager.
 4. **Settings > Rules**: pick an installation, edit each event, choose its template (the field mapping fills in),
    save, then tick **Enabled**. Rules require WhatsApp consent by default.
 5. **Settings > Admins**: add agents and tick the installations each may see.

@@ -82,6 +82,8 @@ Route::middleware(['auth', 'can:manage-settings'])->group(function () {
 Route::middleware(['auth', 'can:manage-settings'])->group(function () {
     Route::get('/settings/templates', [TemplateController::class, 'index'])->name('settings.templates');
     Route::post('/settings/templates/sync', [TemplateController::class, 'sync'])->name('settings.templates.sync');
+    Route::post('/settings/templates/submit-recommended', [TemplateController::class, 'submit'])
+        ->middleware('throttle:3,1')->name('settings.templates.submit');
     Route::post('/settings/templates/{template}', [TemplateController::class, 'update'])
         ->whereNumber('template')->name('settings.templates.update');
 });

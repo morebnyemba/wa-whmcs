@@ -8,6 +8,10 @@ Source of truth: `central/resources/templates/whatsapp-library.json`. This page 
 
 ## How to use them
 
+**The quick way:** in the dashboard, open **Settings > Templates** and click **Submit recommended to Meta**. It sends every template below that your account doesn't have yet, with its header, footer and sample values, then syncs them back. They show as PENDING until Meta approves them.
+
+**By hand**, if you prefer or want to change the wording first:
+
 1. In **WhatsApp Manager > Message templates**, create each template below with the exact **name**, **category** (Utility) and **language** (English US).
 2. Add the **header** (Text), paste the **body**, and add the **footer**. Enter the sample value shown for each variable; Meta requires one per variable.
 3. Submit. Review usually takes minutes and can take up to 24 hours.

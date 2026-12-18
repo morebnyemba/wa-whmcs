@@ -50,6 +50,41 @@ class TemplateLibrary
     }
 
     /**
+     * The library entry as a Meta create-template request (ADR-014): header, body with one example per
+     * positional placeholder, footer. Shapes per developers.facebook.com templates/components (read 2026-12-19).
+     *
+     * @param  array<string, mixed>  $entry
+     * @return array<string, mixed>
+     */
+    public static function toMetaPayload(array $entry): array
+    {
+        $components = [];
+        if (($entry['header'] ?? '') !== '') {
+            $components[] = ['type' => 'HEADER', 'format' => 'TEXT', 'text' => (string) $entry['header']];
+        }
+
+        $params = (array) ($entry['params'] ?? []);
+        usort($params, fn (array $a, array $b) => (int) $a['position'] <=> (int) $b['position']);
+        $body = ['type' => 'BODY', 'text' => (string) $entry['body']];
+        if ($params !== []) {
+            $body['example'] = ['body_text' => [array_map(fn (array $p) => (string) $p['example'], $params)]];
+        }
+        $components[] = $body;
+
+        if (($entry['footer'] ?? '') !== '') {
+            $components[] = ['type' => 'FOOTER', 'text' => (string) $entry['footer']];
+        }
+
+        return [
+            'name' => (string) $entry['name'],
+            'language' => (string) $entry['language'],
+            'category' => (string) $entry['category'],
+            'parameter_format' => 'positional',
+            'components' => $components,
+        ];
+    }
+
+    /**
      * Suggested parameter map for a synced template (slot => payload path), or [] when the template is not a
      * library template or its placeholders no longer match the library's (someone edited it in Meta).
      *
