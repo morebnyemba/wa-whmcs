@@ -39,14 +39,14 @@ Route::middleware('guest')->group(function () {
     Route::post('/login', [LoginController::class, 'login'])->name('login.attempt');
 });
 Route::post('/logout', [LoginController::class, 'logout'])->middleware('auth')->name('logout');
-Route::post('/ui/sidebar', SidebarController::class)->middleware(['auth', 'throttle:60,1'])->name('ui.sidebar');
+Route::post('/ui/sidebar', SidebarController::class)->middleware(['auth', 'throttle:60,1,ui.sidebar'])->name('ui.sidebar');
 
 // T-20: SSO from WHMCS (ADR-009). POST only, 10/min per IP. The addon's cross-site form cannot carry a
 // CSRF token; the signed, 60 s, single-use token in the body is the protection.
 // Laravel 13 names the CSRF middleware PreventRequestForgery (ValidateCsrfToken is a deprecated subclass).
 Route::post('/sso/whmcs', SsoController::class)
     ->withoutMiddleware(PreventRequestForgery::class)
-    ->middleware('throttle:10,1')->name('sso.whmcs');
+    ->middleware('throttle:10,1,sso.whmcs')->name('sso.whmcs');
 
 Route::middleware(['auth', 'can:manage-settings'])->group(function () {
     Route::get('/settings/admins', [AdminController::class, 'index'])->name('settings.admins');
@@ -66,16 +66,16 @@ Route::middleware(['auth', 'can:manage-settings'])->group(function () {
 // ADR-013: Meta credentials (encrypted, write-only), connection test, verify token, phone numbers (super_admin).
 Route::middleware(['auth', 'can:manage-settings'])->group(function () {
     Route::get('/settings/whatsapp', [WhatsappController::class, 'index'])->name('settings.whatsapp');
-    Route::post('/settings/whatsapp', [WhatsappController::class, 'update'])->middleware('throttle:30,1')->name('settings.whatsapp.update');
-    Route::post('/settings/whatsapp/verify-token', [WhatsappController::class, 'verifyToken'])->middleware('throttle:10,1')->name('settings.whatsapp.verify-token');
-    Route::post('/settings/whatsapp/test', [WhatsappController::class, 'test'])->middleware('throttle:10,1')->name('settings.whatsapp.test');
-    Route::post('/settings/whatsapp/numbers', [WhatsappController::class, 'addNumber'])->middleware('throttle:20,1')->name('settings.whatsapp.numbers');
-    Route::post('/settings/whatsapp/webhook-check', [WhatsappController::class, 'webhookCheck'])->middleware('throttle:10,1')->name('settings.whatsapp.webhook-check');
-    Route::post('/settings/whatsapp/subscription', [WhatsappController::class, 'subscription'])->middleware('throttle:10,1')->name('settings.whatsapp.subscription');
-    Route::post('/settings/whatsapp/subscribe', [WhatsappController::class, 'subscribe'])->middleware('throttle:5,1')->name('settings.whatsapp.subscribe');
+    Route::post('/settings/whatsapp', [WhatsappController::class, 'update'])->middleware('throttle:30,1,settings.whatsapp.update')->name('settings.whatsapp.update');
+    Route::post('/settings/whatsapp/verify-token', [WhatsappController::class, 'verifyToken'])->middleware('throttle:10,1,settings.whatsapp.verify-token')->name('settings.whatsapp.verify-token');
+    Route::post('/settings/whatsapp/test', [WhatsappController::class, 'test'])->middleware('throttle:10,1,settings.whatsapp.test')->name('settings.whatsapp.test');
+    Route::post('/settings/whatsapp/numbers', [WhatsappController::class, 'addNumber'])->middleware('throttle:20,1,settings.whatsapp.numbers')->name('settings.whatsapp.numbers');
+    Route::post('/settings/whatsapp/webhook-check', [WhatsappController::class, 'webhookCheck'])->middleware('throttle:10,1,settings.whatsapp.webhook-check')->name('settings.whatsapp.webhook-check');
+    Route::post('/settings/whatsapp/subscription', [WhatsappController::class, 'subscription'])->middleware('throttle:10,1,settings.whatsapp.subscription')->name('settings.whatsapp.subscription');
+    Route::post('/settings/whatsapp/subscribe', [WhatsappController::class, 'subscribe'])->middleware('throttle:5,1,settings.whatsapp.subscribe')->name('settings.whatsapp.subscribe');
     // Meta allows 10 registrations per number per 72 h; the throttle keeps a mistyped PIN from burning them.
     Route::post('/settings/whatsapp/numbers/{number}/register', [WhatsappController::class, 'register'])
-        ->whereNumber('number')->middleware('throttle:3,1')->name('settings.whatsapp.register');
+        ->whereNumber('number')->middleware('throttle:3,1,settings.whatsapp.register')->name('settings.whatsapp.register');
 });
 
 // T-11: synced Meta templates, sync now, parameter maps (super_admin).
@@ -83,7 +83,7 @@ Route::middleware(['auth', 'can:manage-settings'])->group(function () {
     Route::get('/settings/templates', [TemplateController::class, 'index'])->name('settings.templates');
     Route::post('/settings/templates/sync', [TemplateController::class, 'sync'])->name('settings.templates.sync');
     Route::post('/settings/templates/submit-recommended', [TemplateController::class, 'submit'])
-        ->middleware('throttle:3,1')->name('settings.templates.submit');
+        ->middleware('throttle:3,1,settings.templates.submit')->name('settings.templates.submit');
     Route::post('/settings/templates/{template}', [TemplateController::class, 'update'])
         ->whereNumber('template')->name('settings.templates.update');
 });
@@ -97,7 +97,7 @@ Route::middleware(['auth', 'can:manage-settings'])->group(function () {
 
 // T-14: Meta webhook. No session, cookies or CSRF (the 'web' group is removed: Meta authenticates by
 // verify token / X-Hub-Signature-256); excluded from maintenance mode in bootstrap/app.php; 3,000/min (§9.1).
-Route::withoutMiddleware('web')->middleware('throttle:3000,1')->group(function () {
+Route::withoutMiddleware('web')->middleware('throttle:3000,1,webhooks.meta')->group(function () {
     Route::get('/webhooks/meta', [MetaWebhookController::class, 'verify'])->name('webhooks.meta.verify');
     Route::post('/webhooks/meta', [MetaWebhookController::class, 'receive'])
         ->middleware(VerifyMetaSignature::class)->name('webhooks.meta.receive');
@@ -108,7 +108,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/conversations/{conversation}/link', [ContactLinkController::class, 'link'])
         ->whereNumber('conversation')->name('conversations.link');
     Route::get('/clients/search', [ContactLinkController::class, 'search'])
-        ->middleware('throttle:60,1')->name('clients.search');
+        ->middleware('throttle:60,1,clients.search')->name('clients.search');
 });
 
 // T-21: monitoring and notification history (all admins, figures and rows scoped to their installations).
@@ -116,28 +116,28 @@ Route::middleware('auth')->group(function () {
     Route::get('/monitoring', MonitoringController::class)->name('monitoring');
     Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications');
     Route::post('/notifications/{message}/retry', [NotificationController::class, 'retry'])
-        ->whereNumber('message')->middleware('throttle:60,1')->name('notifications.retry');
+        ->whereNumber('message')->middleware('throttle:60,1,notifications.retry')->name('notifications.retry');
 });
 
 // T-17: inbox, conversation view, dashboard poll, read/unread/archive and media (scoped by ConversationPolicy).
 Route::middleware('auth')->group(function () {
     Route::get('/inbox', InboxController::class)->name('inbox');
-    Route::get('/dashboard/poll', PollController::class)->middleware('throttle:120,1')->name('dashboard.poll');
+    Route::get('/dashboard/poll', PollController::class)->middleware('throttle:120,1,dashboard.poll')->name('dashboard.poll');
     Route::get('/conversations/{conversation}', [ConversationController::class, 'show'])
         ->whereNumber('conversation')->name('conversations.show');
     Route::post('/conversations/{conversation}/state', [ConversationController::class, 'state'])
-        ->whereNumber('conversation')->middleware('throttle:120,1')->name('conversations.state');
+        ->whereNumber('conversation')->middleware('throttle:120,1,conversations.state')->name('conversations.state');
     Route::get('/media/{media}', MediaController::class)->whereNumber('media')->name('media.show');
 });
 
 // T-18: admin replies (free text inside the window, approved templates, media behind wagw.replies.media_enabled).
 Route::middleware('auth')->group(function () {
     Route::post('/conversations/{conversation}/messages', ReplyController::class)
-        ->whereNumber('conversation')->middleware('throttle:60,1')->name('conversations.reply');
+        ->whereNumber('conversation')->middleware('throttle:60,1,conversations.reply')->name('conversations.reply');
 });
 
 // T-19: customer information panel (FR-12), scoped by ConversationPolicy; ?refresh=1 skips the 5 min cache.
 Route::middleware('auth')->group(function () {
     Route::get('/conversations/{conversation}/customer', CustomerPanelController::class)
-        ->whereNumber('conversation')->middleware('throttle:60,1')->name('conversations.customer');
+        ->whereNumber('conversation')->middleware('throttle:60,1,conversations.customer')->name('conversations.customer');
 });

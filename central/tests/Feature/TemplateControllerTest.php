@@ -108,6 +108,17 @@ class TemplateControllerTest extends TestCase
         $this->assertSame([], $this->fake->created);
     }
 
+    public function test_other_requests_do_not_use_up_the_submit_limit(): void
+    {
+        $admin = $this->admin();
+        for ($i = 0; $i < 10; $i++) {
+            $this->actingAs($admin)->get('/dashboard/poll')->assertOk();
+        }
+
+        $this->actingAs($admin)->post('/settings/templates/submit-recommended')
+            ->assertRedirect(route('settings.templates'));
+    }
+
     public function test_page_offers_the_recommended_templates_that_are_missing(): void
     {
         $count = count(TemplateLibrary::all());
