@@ -33,7 +33,8 @@ header('X-Frame-Options: DENY');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
 header('Cache-Control: no-store');
-header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+$NONCE = bin2hex(random_bytes(12));
+header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-$NONCE'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
 
 /* ------------------------------------------------------------------ paths and session */
 
@@ -620,7 +621,20 @@ function wagw_step_switch()
     $log .= $notes ? implode("\n", $notes) . "\n" : '';
 
     $log .= wagw_self_test_log($app);
+    $log .= wagw_cron_log($app, !isset($_POST['cron_form']) || !empty($_POST['cron_auto']),
+        isset($_POST['cron_form']) ? !empty($_POST['cron_isolated']) : wagw_site_isolated());
     return $log;
+}
+
+/** Sets up the cron job, keeps the result for the finish page and returns a line for the log. */
+function wagw_cron_log($app, $auto, $isolated)
+{
+    try {
+        $_SESSION['cron'] = wagw_setup_cron(realpath($app) ?: $app, $auto, $isolated);
+    } catch (Throwable $e) {
+        $_SESSION['cron'] = array('line' => '', 'status' => 'manual', 'message' => 'Cron setup failed: ' . $e->getMessage(), 'isolated' => $isolated);
+    }
+    return "\nCron: " . $_SESSION['cron']['message'] . "\n";
 }
 
 /** Runs the self-test against APP_URL and returns a readable report. */
@@ -653,7 +667,8 @@ function wagw_step_republish()
     $app = $_SESSION['app_dir'];
     if (!is_dir($app . '/current')) { wagw_fail('No running release in ' . $app); }
     $notes = wagw_publish_docroot($app);
-    return "Web folder refreshed from " . $app . "/current/public\n" . ($notes ? implode("\n", $notes) . "\n" : '') . wagw_self_test_log($app);
+    return "Web folder refreshed from " . $app . "/current/public\n" . ($notes ? implode("\n", $notes) . "\n" : '') . wagw_self_test_log($app)
+        . wagw_cron_log($app, true, wagw_site_isolated());
 }
 
 /**
@@ -689,6 +704,161 @@ function wagw_step_reset_password()
         return "Password reset for $email. Sign-in lockout cleared; any open sessions were signed out.\n"
             . ($admin->status === 'active' ? '' : "Note: this account is disabled. Tick \"Also enable the account\" to turn it back on.\n");
     });
+}
+
+/* ------------------------------------------------------------------ cron job */
+
+/** Quotes a shell word only when it needs it, so the cron line stays readable. */
+function wagw_sh($s)
+{
+    return preg_match('#^[A-Za-z0-9_./:@+=,-]+$#', (string) $s) ? (string) $s : escapeshellarg((string) $s);
+}
+
+/** True when PHP may run commands here (proc_open exists and is not in disable_functions). */
+function wagw_can_exec()
+{
+    if (DIRECTORY_SEPARATOR === '\\' || !function_exists('proc_open')) { return false; }
+    $off = array_map('trim', explode(',', strtolower((string) ini_get('disable_functions'))));
+    return !in_array('proc_open', $off, true);
+}
+
+/** The first of these files that exists and can be run, or null. Errors (open_basedir) count as "not there". */
+function wagw_find_bin(array $paths)
+{
+    foreach ($paths as $p) { if (@is_file($p) && @is_executable($p)) { return $p; } }
+    return null;
+}
+
+/**
+ * The command-line PHP of the same version as this page. PHP_BINARY is the web handler (lsphp, php-fpm) here, so
+ * look next to it and in the usual CloudLinux alt-php and cPanel EasyApache folders.
+ */
+function wagw_php_cli()
+{
+    $v = PHP_MAJOR_VERSION . PHP_MINOR_VERSION;
+    $paths = array();
+    if (PHP_SAPI === 'cli') { $paths[] = PHP_BINARY; }
+    $paths[] = PHP_BINDIR . '/php';
+    $paths[] = '/opt/alt/php' . $v . '/usr/bin/php';
+    $paths[] = '/opt/cpanel/ea-php' . $v . '/root/usr/bin/php';
+    $found = wagw_find_bin($paths);
+    return $found ?: '/opt/alt/php' . $v . '/usr/bin/php';
+}
+
+/** Runs a shell command with optional input; returns array(exit code, output). Never more than 20 seconds. */
+function wagw_exec($cmd, $stdin = null)
+{
+    $p = @proc_open($cmd, array(0 => array('pipe', 'r'), 1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $pipes);
+    if (!is_resource($p)) { return array(-1, 'could not start: ' . $cmd); }
+    if ($stdin !== null) { fwrite($pipes[0], $stdin); }
+    fclose($pipes[0]);
+    stream_set_blocking($pipes[1], false);
+    stream_set_blocking($pipes[2], false);
+    $out = '';
+    $until = microtime(true) + 20;
+    while (true) {
+        $out .= stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+        $st = proc_get_status($p);
+        if (!$st['running']) { $out .= stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]); break; }
+        if (microtime(true) > $until) { proc_terminate($p); fclose($pipes[1]); fclose($pipes[2]); proc_close($p); return array(-1, 'timed out: ' . $cmd); }
+        usleep(50000);
+    }
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $code = proc_close($p);
+    return array($st['exitcode'] >= 0 ? $st['exitcode'] : $code, $out);
+}
+
+/**
+ * The crontab text with $line in place of any line carrying $marker or recognised by $isOld(); comments and other
+ * jobs are kept as they are. Returns array(new crontab text, the job lines it replaced).
+ */
+function wagw_cron_merge($current, $line, $marker, $isOld)
+{
+    $keep = array();
+    $removed = array();
+    foreach (preg_split('/\r?\n/', rtrim((string) $current, "\r\n")) as $l) {
+        $t = trim($l);
+        if ($t !== '' && $t[0] !== '#' && (strpos($l, $marker) !== false || call_user_func($isOld, $l))) { $removed[] = $t; continue; }
+        if ($l !== '' || $keep) { $keep[] = $l; }
+    }
+    $keep[] = $line;
+    return array(implode("\n", $keep) . "\n", $removed);
+}
+
+/**
+ * Adds $line (ending in the comment $marker) to this account's crontab. Lines with the marker, and older lines that
+ * $isOld() recognises as running the same job, are replaced, so running the installer again never adds a second
+ * copy. Returns array('status' => added|updated|present|manual, 'message' => text).
+ */
+function wagw_cron_install($line, $marker, $isOld)
+{
+    if (!wagw_can_exec()) { return array('status' => 'manual', 'message' => 'This server does not let PHP run commands, so add the cron job yourself.'); }
+    $crontab = wagw_find_bin(array('/usr/bin/crontab', '/bin/crontab', '/usr/local/bin/crontab'));
+    if (!$crontab) { return array('status' => 'manual', 'message' => 'The crontab program is not visible to PHP here, so add the cron job yourself.'); }
+    list($code, $out) = wagw_exec(wagw_sh($crontab) . ' -l');
+    if ($code !== 0 && stripos($out, 'no crontab') === false) {
+        return array('status' => 'manual', 'message' => 'Could not read the cron jobs (' . trim(substr($out, 0, 200)) . '), so add the cron job yourself.');
+    }
+    list($text, $removed) = wagw_cron_merge($code === 0 ? $out : '', $line, $marker, $isOld);
+    if ($removed === array($line)) { return array('status' => 'present', 'message' => 'The cron job was already in place.'); }
+    list($code, $out) = wagw_exec(wagw_sh($crontab) . ' -', $text);
+    if ($code !== 0) { return array('status' => 'manual', 'message' => 'Could not save the cron jobs (' . trim(substr($out, 0, 200)) . '), so add the cron job yourself.'); }
+    list($code, $out) = wagw_exec(wagw_sh($crontab) . ' -l');
+    if ($code !== 0 || strpos($out, $line) === false) { return array('status' => 'manual', 'message' => 'The cron job did not stick after saving, so add it yourself.'); }
+    return $removed
+        ? array('status' => 'updated', 'message' => 'Cron job updated; it replaced: ' . implode(' | ', $removed))
+        : array('status' => 'added', 'message' => 'Cron job added (runs every minute).');
+}
+
+/**
+ * True when this page runs inside CloudLinux website isolation (Isolates): the site then sees its own copy of the
+ * home folder (~/.cagefs/websites/<id>/home), which cron and Terminal do not see. Read from the mount table.
+ */
+function wagw_site_isolated()
+{
+    $m = @file_get_contents('/proc/self/mountinfo');
+    return is_string($m) && strpos($m, '.cagefs/websites/') !== false;
+}
+
+/** The dashboard's host name, from the configured URL or APP_URL, for cagefs_enter_site. */
+function wagw_site_domain($app)
+{
+    $url = isset($_SESSION['cfg']['url']) ? $_SESSION['cfg']['url'] : null;
+    if (!$url && preg_match('/^APP_URL=[\'"]?([^\'"\s]+)/m', (string) @file_get_contents($app . '/shared/.env'), $m)) { $url = $m[1]; }
+    $host = $url ? parse_url($url, PHP_URL_HOST) : (isset($_SERVER['SERVER_NAME']) ? $_SERVER['SERVER_NAME'] : '');
+    $host = strtolower((string) $host);
+    return preg_match('/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/', $host) ? $host : null;
+}
+
+/**
+ * Works out the exact cron line for the app in $app and, when $auto, adds it to the crontab.
+ * On an isolated site the job runs through cagefs_enter_site, so it sees the same files the website does.
+ * Returns array('line', 'status', 'message', 'isolated').
+ */
+function wagw_setup_cron($app, $auto, $isolated)
+{
+    $php = wagw_php_cli();
+    $job = wagw_sh($php) . ' ' . wagw_sh($app . '/current/artisan') . ' schedule:run';
+    $canAuto = $auto;
+    $note = '';
+    if ($isolated) {
+        $domain = wagw_site_domain($app);
+        $enter = wagw_find_bin(array('/usr/sbin/cagefs_enter_site', '/usr/bin/cagefs_enter_site', '/bin/cagefs_enter_site', '/sbin/cagefs_enter_site'));
+        $job = wagw_sh($enter ?: 'cagefs_enter_site') . ' ' . wagw_sh($domain ?: 'YOUR-DASHBOARD-DOMAIN') . ' ' . $job;
+        if (!$domain) { $canAuto = false; $note = 'The dashboard domain could not be read; put it in place of YOUR-DASHBOARD-DOMAIN. '; }
+        elseif (!$enter) { $canAuto = false; $note = 'This site is isolated but cagefs_enter_site is not visible to PHP, so add the job yourself. '; }
+    }
+    $line = '* * * * * ' . str_replace('%', '\%', $job) . ' >/dev/null 2>&1 # wagw-central';
+    if (!$canAuto) {
+        return array('line' => $line, 'status' => 'manual', 'message' => $note ?: 'Add the cron job yourself.', 'isolated' => $isolated);
+    }
+    $r = wagw_cron_install($line, '# wagw-central', function ($l) use ($app) {
+        return strpos($l, 'schedule:run') !== false && (strpos($l, $app . '/current') !== false || strpos($l, '/wagw/current') !== false);
+    });
+    $r['line'] = $line;
+    $r['isolated'] = $isolated;
+    return $r;
 }
 
 /* ------------------------------------------------------------------ controller */
@@ -777,6 +947,7 @@ if ($done) {
     $cfgUrl = isset($_SESSION['cfg']['url']) ? $_SESSION['cfg']['url'] : null;
     $mode = isset($_SESSION['mode']) ? $_SESSION['mode'] : 'install';
     $appDir = wagw_app_dir();
+    $cron = isset($_SESSION['cron']) ? $_SESSION['cron'] : null;
     if ($KEY_PATH) { @unlink($KEY_PATH); }
     @unlink(wagw_home() . '/wagw-setup.lock');
     $selfDeleted = @unlink(__FILE__);
@@ -820,6 +991,9 @@ button:hover{background:var(--blue-d)}button.secondary{background:#fff;color:var
 .msg{border-radius:8px;padding:12px 14px;margin-bottom:16px;white-space:pre-wrap}.msg.ok{background:#f0fdf4;border:1px solid #bbf7d0}.msg.bad{background:#fef2f2;border:1px solid #fecaca;color:var(--bad)}
 pre{background:#0f172a;color:#e2e8f0;padding:12px;border-radius:8px;overflow:auto;font-size:13px;max-height:320px}
 code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:14px;overflow-wrap:anywhere}
+textarea{width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font:13px/1.5 ui-monospace,Consolas,monospace;resize:vertical}
+label.check{display:flex;gap:8px;align-items:flex-start;font-weight:400}label.check input{width:auto;margin-top:5px}
+.okline{color:var(--ok);font-weight:600}.warnline{color:var(--warn);font-weight:600}
 ol li{margin-bottom:8px}footer{color:var(--muted);font-size:13px;text-align:center;margin-top:24px}footer a{color:var(--blue)}
 </style>
 </head>
@@ -835,10 +1009,19 @@ ol li{margin-bottom:8px}footer{color:var(--muted);font-size:13px;text-align:cent
     <h2><?= $mode === 'upgrade' ? 'Upgrade complete' : ($mode === 'reset' ? 'Password reset' : 'Installed') ?></h2>
     <?php if ($output): ?><pre><?= h($output) ?></pre><?php endif; ?>
     <p><?= $selfDeleted ? 'This installer and its setup key have been deleted.' : '<strong>Delete wagw-setup.php from the web folder now</strong> (File Manager); it could not delete itself.' ?></p>
+    <?php if (!empty($cron['line'])): ?>
+    <h2>Cron job</h2>
+    <p class="<?= in_array($cron['status'], array('added', 'updated', 'present'), true) ? 'okline' : 'warnline' ?>"><?= h($cron['message']) ?></p>
+    <?php if ($cron['status'] === 'manual'): ?><p>Add it in <strong>cPanel &gt; Cron Jobs</strong>: choose <strong>Once Per Minute</strong> and paste this as the command (everything after the five stars), or paste the whole line with <code>crontab -e</code> in Terminal:</p><?php else: ?><p>For reference, this is the line in your crontab. If your server shows two wagw lines in cPanel &gt; Cron Jobs, delete the older one.</p><?php endif; ?>
+    <textarea id="cron-line" readonly rows="3" spellcheck="false"><?= h($cron['line']) ?></textarea>
+    <p><button type="button" class="secondary" data-copy="cron-line">Copy</button></p>
+    <?php if ($cron['isolated']): ?><p class="hint">This site uses CloudLinux website isolation, so the job runs through <code>cagefs_enter_site</code> and sees the same files as the website.</p><?php endif; ?>
+    <p class="hint">Within two minutes the dashboard's Monitoring page should stop saying the runner is stalled.</p>
+    <?php endif; ?>
     <?php if ($mode === 'install'): ?>
     <h2>Next steps</h2>
     <ol>
-      <li><strong>Cron</strong>: cPanel &gt; Cron Jobs &gt; add, Once Per Minute:<br><code><?= h('cd ' . $appDir . '/current && php artisan schedule:run >/dev/null 2>&1') ?></code><br><span class="hint">If <code>php</code> is not PHP 8.3 there, use the full path, e.g. /opt/cpanel/ea-php83/root/usr/bin/php.</span></li>
+      <li><strong>Cron</strong>: see the cron job above; it must be in place for messages to send.</li>
       <li><strong>https</strong>: cPanel &gt; SSL/TLS Status &gt; Run AutoSSL, if not done yet.</li>
       <li><strong>Sign in</strong> at <a href="<?= h(($cfgUrl ?: $defaultUrl) . '/login') ?>"><?= h(($cfgUrl ?: $defaultUrl) . '/login') ?></a>.</li>
       <li><strong>Meta</strong>: put WAGW_META_ACCESS_TOKEN, WAGW_META_APP_SECRET and WAGW_META_WABA_ID in <code><?= h($appDir . '/shared/.env') ?></code> (File Manager &gt; Edit). Set the Meta webhook to <code><?= h(($cfgUrl ?: $defaultUrl) . '/webhooks/meta') ?></code> with the WAGW_META_VERIFY_TOKEN from the same file. After editing .env, upload this installer again and run Upgrade, or run <code>php artisan config:cache</code>, so the new values load.</li>
@@ -963,7 +1146,12 @@ ol li{margin-bottom:8px}footer{color:var(--muted);font-size:13px;text-align:cent
       <h2><?= h($plan[$mode][$step]) ?></h2>
       <p><?= h($text[$step]) ?></p>
       <form method="post"><input type="hidden" name="csrf" value="<?= $csrf ?>"><input type="hidden" name="action" value="<?= h($step) ?>">
-        <button type="submit"><?= $error ? 'Try again' : 'Continue' ?></button></form>
+        <?php if ($step === 'switch'): ?>
+          <input type="hidden" name="cron_form" value="1">
+          <label class="check"><input type="checkbox" name="cron_auto" value="1" checked> Add the cron job for me <span class="hint">(it runs every minute; replaces an older wagw line)</span></label>
+          <label class="check"><input type="checkbox" name="cron_isolated" value="1"<?= wagw_site_isolated() ? ' checked' : '' ?>> This site uses CloudLinux website isolation <span class="hint">(<?= wagw_site_isolated() ? 'detected' : 'not detected' ?>; the job then runs through cagefs_enter_site)</span></label>
+        <?php endif; ?>
+        <p><button type="submit"><?= $error ? 'Try again' : 'Continue' ?></button></p></form>
       <?php if ($error): ?><form method="post"><input type="hidden" name="csrf" value="<?= $csrf ?>"><input type="hidden" name="action" value="restart"><p><button class="secondary" type="submit">Start over</button></p></form><?php endif; ?>
     </div>
   <?php endif; ?>
@@ -971,5 +1159,15 @@ ol li{margin-bottom:8px}footer{color:var(--muted);font-size:13px;text-align:cent
 
 <footer>Developed by <a href="https://slykertech.net" rel="noopener">Slyker Tech Web Services</a></footer>
 </div>
+<script nonce="<?= h($NONCE) ?>">
+document.querySelectorAll('[data-copy]').forEach(function (b) {
+  b.addEventListener('click', function () {
+    var t = document.getElementById(b.getAttribute('data-copy'));
+    var done = function () { b.textContent = 'Copied'; };
+    if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(t.value).then(done, function () { t.select(); }); }
+    else { t.select(); try { if (document.execCommand('copy')) { done(); } } catch (e) {} }
+  });
+});
+</script>
 </body>
 </html>

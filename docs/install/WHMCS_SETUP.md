@@ -92,7 +92,12 @@ integration log. Click **Test Connection**: a green result names this installati
 
 ## 5. Add the dispatcher cron
 
-On the cPanel account that hosts **this WHMCS**: cPanel > **Cron Jobs** > Once Per Minute:
+The addon installer (`wagw-addon-setup.php`) adds this cron job itself when the server lets PHP run `crontab`
+("Add the cron job for me" is ticked by default), and its last page shows the exact line with a **Copy** button.
+The line ends in `# wagw-addon <WHMCS folder>`, so each WHMCS install on the account keeps its own line, and
+running the installer again replaces it instead of adding another.
+
+Otherwise, on the cPanel account that hosts **this WHMCS**: cPanel > **Cron Jobs** > Once Per Minute:
 
 ```
 * * * * * /opt/cpanel/ea-php83/root/usr/bin/php -q /home/CPUSER/public_html/modules/addons/wagw/cron/dispatch.php >/dev/null 2>&1

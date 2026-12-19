@@ -27,6 +27,7 @@ jobs:
       - run: php -l tools/hostcheck/hostcheck.php
       - run: php -l deploy/wagw-setup.php        # browser installers: must parse on old PHP to show a readable page
       - run: php -l deploy/wagw-addon-setup.php
+      - run: php deploy/tests/installer_cron_test.php   # the installers' cron-job helpers
 
   central:
     name: central (lint + tests on MySQL 8)

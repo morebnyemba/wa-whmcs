@@ -28,7 +28,8 @@ header('X-Frame-Options: DENY');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
 header('Cache-Control: no-store');
-header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+$NONCE = bin2hex(random_bytes(12));
+header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-$NONCE'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
 
 /* ------------------------------------------------------------------ paths and session */
 
@@ -305,6 +306,131 @@ function wagw_install()
     return array('log' => implode("\n", $log), 'from' => $from, 'to' => $to);
 }
 
+/* ------------------------------------------------------------------ cron job */
+
+/** Quotes a shell word only when it needs it, so the cron line stays readable. */
+function wagw_sh($s)
+{
+    return preg_match('#^[A-Za-z0-9_./:@+=,-]+$#', (string) $s) ? (string) $s : escapeshellarg((string) $s);
+}
+
+/** True when PHP may run commands here (proc_open exists and is not in disable_functions). */
+function wagw_can_exec()
+{
+    if (DIRECTORY_SEPARATOR === '\\' || !function_exists('proc_open')) { return false; }
+    $off = array_map('trim', explode(',', strtolower((string) ini_get('disable_functions'))));
+    return !in_array('proc_open', $off, true);
+}
+
+/** The first of these files that exists and can be run, or null. Errors (open_basedir) count as "not there". */
+function wagw_find_bin(array $paths)
+{
+    foreach ($paths as $p) { if (@is_file($p) && @is_executable($p)) { return $p; } }
+    return null;
+}
+
+/**
+ * The command-line PHP of the same version as this page. PHP_BINARY is the web handler (lsphp, php-fpm) here, so
+ * look next to it and in the usual CloudLinux alt-php and cPanel EasyApache folders.
+ */
+function wagw_php_cli()
+{
+    $v = PHP_MAJOR_VERSION . PHP_MINOR_VERSION;
+    $paths = array();
+    if (PHP_SAPI === 'cli') { $paths[] = PHP_BINARY; }
+    $paths[] = PHP_BINDIR . '/php';
+    $paths[] = '/opt/alt/php' . $v . '/usr/bin/php';
+    $paths[] = '/opt/cpanel/ea-php' . $v . '/root/usr/bin/php';
+    $found = wagw_find_bin($paths);
+    return $found ?: '/opt/alt/php' . $v . '/usr/bin/php';
+}
+
+/** Runs a shell command with optional input; returns array(exit code, output). Never more than 20 seconds. */
+function wagw_exec($cmd, $stdin = null)
+{
+    $p = @proc_open($cmd, array(0 => array('pipe', 'r'), 1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $pipes);
+    if (!is_resource($p)) { return array(-1, 'could not start: ' . $cmd); }
+    if ($stdin !== null) { fwrite($pipes[0], $stdin); }
+    fclose($pipes[0]);
+    stream_set_blocking($pipes[1], false);
+    stream_set_blocking($pipes[2], false);
+    $out = '';
+    $until = microtime(true) + 20;
+    while (true) {
+        $out .= stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+        $st = proc_get_status($p);
+        if (!$st['running']) { $out .= stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]); break; }
+        if (microtime(true) > $until) { proc_terminate($p); fclose($pipes[1]); fclose($pipes[2]); proc_close($p); return array(-1, 'timed out: ' . $cmd); }
+        usleep(50000);
+    }
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $code = proc_close($p);
+    return array($st['exitcode'] >= 0 ? $st['exitcode'] : $code, $out);
+}
+
+/**
+ * The crontab text with $line in place of any line carrying $marker or recognised by $isOld(); comments and other
+ * jobs are kept as they are. Returns array(new crontab text, the job lines it replaced).
+ */
+function wagw_cron_merge($current, $line, $marker, $isOld)
+{
+    $keep = array();
+    $removed = array();
+    foreach (preg_split('/\r?\n/', rtrim((string) $current, "\r\n")) as $l) {
+        $t = trim($l);
+        if ($t !== '' && $t[0] !== '#' && (strpos($l, $marker) !== false || call_user_func($isOld, $l))) { $removed[] = $t; continue; }
+        if ($l !== '' || $keep) { $keep[] = $l; }
+    }
+    $keep[] = $line;
+    return array(implode("\n", $keep) . "\n", $removed);
+}
+
+/**
+ * Adds $line (ending in the comment $marker) to this account's crontab. Lines with the marker, and older lines that
+ * $isOld() recognises as running the same job, are replaced, so running the installer again never adds a second
+ * copy. Returns array('status' => added|updated|present|manual, 'message' => text).
+ */
+function wagw_cron_install($line, $marker, $isOld)
+{
+    if (!wagw_can_exec()) { return array('status' => 'manual', 'message' => 'This server does not let PHP run commands, so add the cron job yourself.'); }
+    $crontab = wagw_find_bin(array('/usr/bin/crontab', '/bin/crontab', '/usr/local/bin/crontab'));
+    if (!$crontab) { return array('status' => 'manual', 'message' => 'The crontab program is not visible to PHP here, so add the cron job yourself.'); }
+    list($code, $out) = wagw_exec(wagw_sh($crontab) . ' -l');
+    if ($code !== 0 && stripos($out, 'no crontab') === false) {
+        return array('status' => 'manual', 'message' => 'Could not read the cron jobs (' . trim(substr($out, 0, 200)) . '), so add the cron job yourself.');
+    }
+    list($text, $removed) = wagw_cron_merge($code === 0 ? $out : '', $line, $marker, $isOld);
+    if ($removed === array($line)) { return array('status' => 'present', 'message' => 'The cron job was already in place.'); }
+    list($code, $out) = wagw_exec(wagw_sh($crontab) . ' -', $text);
+    if ($code !== 0) { return array('status' => 'manual', 'message' => 'Could not save the cron jobs (' . trim(substr($out, 0, 200)) . '), so add the cron job yourself.'); }
+    list($code, $out) = wagw_exec(wagw_sh($crontab) . ' -l');
+    if ($code !== 0 || strpos($out, $line) === false) { return array('status' => 'manual', 'message' => 'The cron job did not stick after saving, so add it yourself.'); }
+    return $removed
+        ? array('status' => 'updated', 'message' => 'Cron job updated; it replaced: ' . implode(' | ', $removed))
+        : array('status' => 'added', 'message' => 'Cron job added (runs every minute).');
+}
+
+/**
+ * Works out the dispatcher's cron line for this WHMCS folder and, when $auto, adds it to the crontab. The addon lives
+ * in the WHMCS web folder, which cron sees as it is even on an isolated site, so no cagefs_enter_site is needed.
+ * The marker names the WHMCS folder, so two WHMCS installs in one account each keep their own line.
+ */
+function wagw_setup_cron($auto)
+{
+    $script = wagw_addon_dir() . '/cron/dispatch.php';
+    $marker = '# wagw-addon ' . wagw_root();
+    $line = str_replace('%', '\%', '* * * * * ' . wagw_sh(wagw_php_cli()) . ' -q ' . wagw_sh($script) . ' >/dev/null 2>&1 ' . $marker);
+    if (!$auto) { return array('line' => $line, 'status' => 'manual', 'message' => 'Add the cron job yourself.'); }
+    try {
+        $r = wagw_cron_install($line, $marker, function ($l) use ($script) { return strpos($l, $script) !== false; });
+    } catch (Throwable $e) {
+        $r = array('status' => 'manual', 'message' => 'Cron setup failed: ' . $e->getMessage());
+    }
+    $r['line'] = $line;
+    return $r;
+}
+
 /* ------------------------------------------------------------------ controller */
 
 $error = null;
@@ -339,6 +465,7 @@ if ($unlocked && $action === 'install') {
     try {
         if (!wagw_rows_ok(wagw_preflight())) { wagw_fail('The server checks failed; fix them and reload.'); }
         $result = wagw_install();
+        $result['cron'] = wagw_setup_cron(!empty($_POST['cron_auto']));
         if ($KEY_PATH) { @unlink($KEY_PATH); }
         $selfDeleted = @unlink(__FILE__);
         $_SESSION = array();
@@ -372,7 +499,10 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{padding:8px 6px;bord
 label{display:block;font-weight:600;font-size:14px;margin:14px 0 4px}.hint{color:var(--muted);font-size:13px}
 input{width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font:inherit}input:focus{outline:3px solid #bfdbfe;border-color:var(--blue)}
 button,.btn{display:inline-block;text-decoration:none;background:var(--blue);color:#fff;border:0;border-radius:8px;padding:11px 18px;font:inherit;font-weight:600;cursor:pointer;min-height:44px}
-button:hover,.btn:hover{background:var(--blue-d)}
+button:hover,.btn:hover{background:var(--blue-d)}button.secondary{background:#fff;color:var(--blue);border:1px solid var(--blue)}
+textarea{width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font:13px/1.5 ui-monospace,Consolas,monospace;resize:vertical}
+label.check{display:flex;gap:8px;align-items:flex-start;font-weight:400}label.check input{width:auto;margin-top:5px}
+.okline{color:var(--ok);font-weight:600}.warnline{color:var(--warn);font-weight:600}
 .msg{border-radius:8px;padding:12px 14px;margin-bottom:16px;white-space:pre-wrap}.msg.ok{background:#f0fdf4;border:1px solid #bbf7d0}.msg.bad{background:#fef2f2;border:1px solid #fecaca;color:var(--bad)}
 code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:14px;overflow-wrap:anywhere}
 ol li{margin-bottom:8px}footer{color:var(--muted);font-size:13px;text-align:center;margin-top:24px}footer a{color:var(--blue)}
@@ -389,6 +519,12 @@ ol li{margin-bottom:8px}footer{color:var(--muted);font-size:13px;text-align:cent
   <div class="card">
     <h2><?= $result['from'] ? 'Addon upgraded' : 'Addon installed' ?></h2>
     <p><?= $selfDeleted ? 'This installer and its setup key have been deleted.' : '<strong>Delete wagw-addon-setup.php from the WHMCS folder now</strong> (File Manager); it could not delete itself.' ?></p>
+    <h2>Cron job</h2>
+    <p class="<?= $result['cron']['status'] === 'manual' ? 'warnline' : 'okline' ?>"><?= h($result['cron']['message']) ?></p>
+    <?php if ($result['cron']['status'] === 'manual'): ?><p>Add it in <strong>cPanel &gt; Cron Jobs</strong>: choose <strong>Once Per Minute</strong> and paste this as the command (everything after the five stars), or paste the whole line with <code>crontab -e</code> in Terminal:</p><?php else: ?><p>For reference, this is the line in your crontab. If cPanel &gt; Cron Jobs shows an older line for the same dispatch.php, delete it.</p><?php endif; ?>
+    <textarea id="cron-line" readonly rows="3" spellcheck="false"><?= h($result['cron']['line']) ?></textarea>
+    <p><button type="button" class="secondary" data-copy="cron-line">Copy</button></p>
+    <p class="hint">It sends queued WHMCS events and the heartbeat. Once the addon is configured, the dashboard's Monitoring page shows this installation's heartbeat within two minutes.</p>
     <?php if ($result['from']): ?>
       <p>Your settings are kept. Open the addon once in the WHMCS admin area so WHMCS runs its upgrade step.</p>
       <p><a class="btn" href="<?= h($adminUrl) ?>">Open Addon Modules</a></p>
@@ -398,7 +534,7 @@ ol li{margin-bottom:8px}footer{color:var(--muted);font-size:13px;text-align:cent
       <li>Add the client custom fields <strong>WhatsApp number</strong> (text) and <strong>WhatsApp updates</strong> (tick box), if you have not yet.</li>
       <li>In <a href="<?= h($adminUrl) ?>">System Settings &gt; Addon Modules</a>, find <strong>WhatsApp Gateway</strong>, click <strong>Activate</strong>, then <strong>Configure</strong>: paste the Central URL (<code>https://wagw-central.credible.host</code>), the installation ID and the secrets from the dashboard's Settings &gt; Installations, and the two custom field IDs. Tick Access Control for your admin role.</li>
       <li>Open <strong>Addons &gt; WhatsApp Gateway</strong> and click <strong>Test Connection</strong>.</li>
-      <li>cPanel &gt; Cron Jobs, Once Per Minute: <code><?= h('php -q ' . wagw_addon_dir() . '/cron/dispatch.php') ?></code></li>
+      <li>Check the cron job above is in place; until the addon is configured, it just reports <code>not_configured</code>.</li>
     </ol>
     <?php endif; ?>
   </div>
@@ -446,12 +582,23 @@ ol li{margin-bottom:8px}footer{color:var(--muted);font-size:13px;text-align:cent
         ? 'Replaces modules/addons/wagw with ' . h($rel['tag']) . '. Settings are stored in WHMCS, so they are kept; events already queued in the outbox stay queued.'
         : 'Installs modules/addons/wagw from ' . h($rel['tag']) . '. You activate and configure it in WHMCS afterwards.' ?></p>
     <form method="post"><input type="hidden" name="csrf" value="<?= $csrf ?>"><input type="hidden" name="action" value="install">
-      <button type="submit"><?= $installed ? 'Upgrade to ' . h($rel['tag']) : 'Install ' . h($rel['tag']) ?></button></form>
+      <label class="check"><input type="checkbox" name="cron_auto" value="1" checked> Add the cron job for me <span class="hint">(runs the dispatcher every minute; replaces an older line for the same file)</span></label>
+      <p><button type="submit"><?= $installed ? 'Upgrade to ' . h($rel['tag']) : 'Install ' . h($rel['tag']) ?></button></p></form>
   </div>
   <?php endif; ?>
 <?php endif; ?>
 
 <footer>Developed by <a href="https://slykertech.net" rel="noopener">Slyker Tech Web Services</a></footer>
 </div>
+<script nonce="<?= h($NONCE) ?>">
+document.querySelectorAll('[data-copy]').forEach(function (b) {
+  b.addEventListener('click', function () {
+    var t = document.getElementById(b.getAttribute('data-copy'));
+    var done = function () { b.textContent = 'Copied'; };
+    if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(t.value).then(done, function () { t.select(); }); }
+    else { t.select(); try { if (document.execCommand('copy')) { done(); } } catch (e) {} }
+  });
+});
+</script>
 </body>
 </html>

@@ -135,10 +135,22 @@ Then cPanel > **SSL/TLS Status** > **Run AutoSSL**. Open `https://wagw-central.c
 
 ## Step 4: Add the cron job
 
-If you did not use `--install-cron`, cPanel > **Cron Jobs** > Add New Cron Job, **Once Per Minute**:
+The browser installer (`wagw-setup.php`) adds the cron job itself when the server lets PHP run `crontab`, and
+always shows the exact line on its last page with a **Copy** button. It works out the command-line PHP of the
+same version as the site and the real app folder, and replaces an older wagw line instead of adding a second one.
+If you used `install.sh` without `--install-cron`, or the installer says to add it yourself, go to cPanel >
+**Cron Jobs** > Add New Cron Job, **Once Per Minute**, and paste the line it gave you, for example:
 
 ```
-* * * * * cd /home/CPUSER/wagw/current && /opt/cpanel/ea-php83/root/usr/bin/php artisan schedule:run >/dev/null 2>&1
+* * * * * /opt/alt/php84/usr/bin/php /home/CPUSER/wagw/current/artisan schedule:run >/dev/null 2>&1 # wagw-central
+```
+
+**CloudLinux website isolation.** If the site uses CloudLinux Isolates, PHP running for the website writes your
+home folder into a private copy (`~/.cagefs/websites/<id>/home`) that cron and Terminal don't see, so `~/wagw`
+seems to be missing. The installer detects this and runs the job inside the site's isolation instead:
+
+```
+* * * * * cagefs_enter_site wagw-central.example.com /opt/alt/php84/usr/bin/php /home/CPUSER/wagw/current/artisan schedule:run >/dev/null 2>&1 # wagw-central
 ```
 
 Use the exact line the installer printed (it has your paths). The scheduler runs the message runner every minute,

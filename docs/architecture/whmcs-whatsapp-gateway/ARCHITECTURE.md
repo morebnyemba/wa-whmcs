@@ -1572,6 +1572,7 @@ Rollback: `ln -sfn releases/PREVIOUS_TS current`. Migrations are additive (§7.5
   3. A separate cPanel account. An additional subscription; forbidden.
 - **Decision**: Option 2, with atomic symlink releases. If the host refuses a symlinked docroot, point the docroot at `~/wagw/app/public` and deploy in place with `php artisan down` around it.
 - **Consequences**: Only `public/index.php` and assets are web-reachable. T-01 checks that `/.env` and `/storage` return 404.
+- **Addendum (2026-12-19, 0.2.5): cron jobs and CloudLinux Isolates.** On a host with CloudLinux website isolation, PHP running for the website sees a private copy of the home folder (`~/.cagefs/websites/<id>/home`), so a browser install puts `~/wagw` where cron and Terminal can't see it. The cron job for such a site runs inside the site's isolation with `cagefs_enter_site <domain> <php> ~/wagw/current/artisan schedule:run` (tested on the production host: exit 0), so it sees exactly the files the website sees, through every upgrade. The browser installers write their own cron line (marker comment, idempotent, older wagw line replaced) when PHP may run `crontab`, and otherwise show it to copy. A symlink from the real `~/wagw` to the isolated copy is a manual fallback only. The addon lives in the WHMCS web folder, which isolation doesn't copy, so its cron line needs no wrapper.
 
 ### ADR-012: Recipient and consent policy
 - **Status**: Proposed, decision needed (Q-3)
