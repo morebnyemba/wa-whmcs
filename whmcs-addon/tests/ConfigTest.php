@@ -10,6 +10,7 @@ use WHMCS\Database\Capsule;
 use WHMCS\Module\Addon\Wagw\Config;
 
 require_once __DIR__.'/../modules/addons/wagw/wagw.php';
+require_once __DIR__.'/Support/decrypt_stub.php';
 
 final class ConfigTest extends WhmcsTestCase
 {
@@ -89,20 +90,49 @@ final class ConfigTest extends WhmcsTestCase
 
     public function test_load_reads_tbladdonmodules(): void
     {
+        // Secrets stored as typed, as on the production WHMCS: decrypt() must not turn them into noise.
+        $this->storeSettings($this->validVars());
+        Capsule::table('tbladdonmodules')->insert(['module' => 'other', 'setting' => 'central_url', 'value' => 'http://x']);
+
+        $config = Config::load();
+
+        $this->assertTrue($config->isValid(), implode(' ', $config->errors()));
+        $this->assertSame(self::INSTALLATION_ID, $config->installationId());
+        $this->assertSame(self::SECRET, $config->signingSecret());
+    }
+
+    public function test_load_decrypts_secrets_that_whmcs_stored_encrypted(): void
+    {
+        $this->storeSettings($this->validVars([
+            'signing_secret' => 'enc:'.base64_encode(self::SECRET),
+            'sso_secret' => 'enc:'.base64_encode(str_repeat('cd', 32)),
+        ]));
+
+        $config = Config::load();
+
+        $this->assertTrue($config->isValid(), implode(' ', $config->errors()));
+        $this->assertSame(self::SECRET, $config->signingSecret());
+        $this->assertSame(str_repeat('cd', 32), $config->ssoSecret());
+    }
+
+    public function test_load_reports_a_secret_it_cannot_read_instead_of_using_noise(): void
+    {
+        $this->storeSettings($this->validVars(['signing_secret' => 'not-a-secret']));
+
+        $this->assertContains('Signing secret must be the 64-character hex secret shown once in the central app.', Config::load()->errors());
+    }
+
+    /** @param array<string, string> $vars */
+    private function storeSettings(array $vars): void
+    {
         Capsule::schema()->create('tbladdonmodules', function ($t): void {
             $t->string('module');
             $t->string('setting');
             $t->text('value');
         });
-        foreach ($this->validVars() as $setting => $value) {
+        foreach ($vars as $setting => $value) {
             Capsule::table('tbladdonmodules')->insert(['module' => 'wagw', 'setting' => $setting, 'value' => $value]);
         }
-        Capsule::table('tbladdonmodules')->insert(['module' => 'other', 'setting' => 'central_url', 'value' => 'http://x']);
-
-        $config = Config::load();
-
-        $this->assertTrue($config->isValid());
-        $this->assertSame(self::INSTALLATION_ID, $config->installationId());
     }
 
     public function test_wagw_config_credits_slyker_tech_web_services(): void
