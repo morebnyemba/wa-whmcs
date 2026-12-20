@@ -10,14 +10,23 @@
 
     var root = document.documentElement;
     var main = document.getElementById('main');
+    var progress = document.querySelector('.page-progress');
+    var note = progress ? progress.querySelector('.page-progress-note') : null;
     var slowTimer = null;
+
+    // The bar ships hidden and empty, so a page whose stylesheet failed to load never shows a stray
+    // "Still working…" at the top. Unhide it here; the CSS keeps it invisible until a page is loading.
+    if (progress) { progress.hidden = false; }
 
     function start() {
         root.classList.add('is-loading');
         if (main) { main.setAttribute('aria-busy', 'true'); }
         clearTimeout(slowTimer);
         // A request taking more than 8 s shows "Still working…" in the bar, so it never looks frozen.
-        slowTimer = setTimeout(function () { root.classList.add('is-loading-slow'); }, 8000);
+        slowTimer = setTimeout(function () {
+            if (note) { note.textContent = 'Still working\u2026'; }
+            root.classList.add('is-loading-slow');
+        }, 8000);
     }
 
     function stop() {
@@ -63,6 +72,38 @@
             start();
         }, 0);
     });
+
+    // Phones: tables become one card per row (CSS, max-width 640px). Each cell is labelled with its column
+    // heading here, so the card reads "Status: delivered". Tables of one or two columns, and tables marked
+    // data-no-stack, keep their normal layout. Pages that load no script label their tables in the Blade view.
+    function stackTables() {
+        document.querySelectorAll('table.grid').forEach(function (table) {
+            if (table.classList.contains('stack') || table.hasAttribute('data-no-stack')) { return; }
+            var head = table.tHead && table.tHead.rows[0];
+            if (!head || head.cells.length < 3) { return; }
+            var labels = Array.prototype.map.call(head.cells, function (th) {
+                var copy = th.cloneNode(true);
+                copy.querySelectorAll('.sr-only').forEach(function (s) { s.remove(); });
+                return copy.textContent.replace(/\s+/g, ' ').trim();
+            });
+            Array.prototype.forEach.call(table.tBodies, function (body) {
+                Array.prototype.forEach.call(body.rows, function (row) {
+                    var col = 0;
+                    Array.prototype.forEach.call(row.cells, function (cell) {
+                        if (cell.tagName === 'TD' && cell.colSpan === 1 && labels[col]) {
+                            cell.setAttribute('data-label', labels[col]);
+                        }
+                        col += cell.colSpan || 1;
+                    });
+                });
+            });
+            table.classList.add('stack');
+            if (table.parentElement && table.parentElement.classList.contains('table-wrap')) {
+                table.parentElement.classList.add('stack-wrap');
+            }
+        });
+    }
+    stackTables();
 
     // Back/forward cache restores the page as it was when leaving: clear the loading state.
     window.addEventListener('pageshow', stop);

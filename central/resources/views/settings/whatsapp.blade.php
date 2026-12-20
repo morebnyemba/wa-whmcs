@@ -164,17 +164,17 @@
         <section class="section" aria-labelledby="remote-h">
             <div class="section-head"><h2 id="remote-h"><x-icon name="phone" /> Numbers on this account</h2>
                 <p>Add a number to send from it. A shared number serves every installation; a dedicated one serves just that installation.</p></div>
-            <div class="table-wrap">
-                <table class="grid">
+            <div class="table-wrap stack-wrap">
+                <table class="grid stack">
                     <thead><tr><th>Number</th><th>Verified name</th><th>Quality</th><th>Add or update</th></tr></thead>
                     <tbody>
                     @forelse ($test['numbers'] as $n)
                         @php $id = (string) ($n['id'] ?? ''); $known = $registered[$id] ?? null; @endphp
                         <tr>
-                            <td><strong>{{ $n['display_phone_number'] ?? $id }}</strong><div class="cell-sub mono">{{ $id }}</div></td>
-                            <td>{{ $n['verified_name'] ?? '' }}</td>
-                            <td>{{ $n['quality_rating'] ?? '–' }}</td>
-                            <td>
+                            <td data-label="Number"><strong>{{ $n['display_phone_number'] ?? $id }}</strong><div class="cell-sub mono">{{ $id }}</div></td>
+                            <td data-label="Verified name">{{ $n['verified_name'] ?? '' }}</td>
+                            <td data-label="Quality">{{ $n['quality_rating'] ?? '–' }}</td>
+                            <td data-label="Add or update">
                                 <form method="POST" action="{{ route('settings.whatsapp.numbers') }}" class="number-add">
                                     @csrf
                                     <input type="hidden" name="phone_number_id" value="{{ $id }}">
@@ -203,18 +203,18 @@
         @if ($registered === [])
             <div class="callout callout-warning"><x-icon name="alert-triangle" /><div>No number is registered, so nothing can be sent yet. Save the credentials, then use <strong>Test and list numbers</strong> and add one.</div></div>
         @else
-            <div class="table-wrap">
-                <table class="grid">
+            <div class="table-wrap stack-wrap">
+                <table class="grid stack">
                     <thead><tr><th>Number</th><th>Label</th><th>Used by</th><th>Quality</th><th>Status</th><th>Register with Cloud API</th></tr></thead>
                     <tbody>
                     @foreach ($registered as $num)
                         <tr>
-                            <td><strong>{{ $num->display_phone_number }}</strong><div class="cell-sub mono">{{ $num->phone_number_id }}</div></td>
-                            <td>{{ $num->label }}</td>
-                            <td>{{ $num->installation_id ? ($installations[$num->installation_id] ?? 'Installation '.$num->installation_id) : 'All installations' }}</td>
-                            <td>{{ $num->quality_rating ?? '–' }}</td>
-                            <td><x-status :value="$num->status" /></td>
-                            <td>
+                            <td data-label="Number"><strong>{{ $num->display_phone_number }}</strong><div class="cell-sub mono">{{ $num->phone_number_id }}</div></td>
+                            <td data-label="Label">{{ $num->label }}</td>
+                            <td data-label="Used by">{{ $num->installation_id ? ($installations[$num->installation_id] ?? 'Installation '.$num->installation_id) : 'All installations' }}</td>
+                            <td data-label="Quality">{{ $num->quality_rating ?? '–' }}</td>
+                            <td data-label="Status"><x-status :value="$num->status" /></td>
+                            <td data-label="Register with Cloud API">
                                 <form method="POST" action="{{ route('settings.whatsapp.register', $num->id) }}" class="number-add" autocomplete="off">
                                     @csrf
                                     <label class="sr-only" for="pin-{{ $num->id }}">6-digit PIN for {{ $num->display_phone_number }}</label>

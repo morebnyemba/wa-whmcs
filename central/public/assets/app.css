@@ -882,3 +882,31 @@ button.is-busy:not(.btn-icon):not(.secondary):not(.ghost):not(.danger)::after { 
 .cp-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin: var(--space-2) 0; }
 .cp-sync-status { font-size: var(--text-xs); color: var(--color-text-2); }
 .cp-sync-status.is-bad { color: var(--color-danger); }
+
+/* Phones: a table marked .stack (ui.js, or data-label in the view) shows one card per row, each cell as
+   "LABEL  value". Wider screens keep the table; tables without .stack keep sideways scrolling. */
+@media (max-width: 640px) {
+    .table-wrap.stack-wrap { overflow: visible; background: transparent; border: 0; border-radius: 0; box-shadow: none; }
+    table.grid.stack, table.grid.stack > tbody, table.grid.stack > tbody > tr, table.grid.stack > tbody > tr > td { display: block; width: 100%; }
+    table.grid.stack { min-width: 0; }
+    table.grid.stack > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    table.grid.stack > tbody > tr { margin-bottom: var(--space-3); padding: var(--space-2) 0; background: #fff; border: 1px solid var(--color-border); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
+    table.grid.stack > tbody > tr:hover { background: #fff; }
+    table.grid.stack > tbody > tr > td { display: grid; grid-template-columns: minmax(6rem, 36%) minmax(0, 1fr); gap: var(--space-3); align-items: start; padding: .45rem var(--space-4); border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+    table.grid.stack > tbody > tr > td::before { content: attr(data-label); padding-top: 2px; font-family: var(--font); color: var(--slate-600); font-size: var(--text-xs); font-weight: 650; letter-spacing: .03em; text-transform: uppercase; }
+    table.grid.stack > tbody > tr > td:not([data-label]) { grid-template-columns: minmax(0, 1fr); }
+    table.grid.stack > tbody > tr > td:not([data-label])::before { content: none; }
+    /* Everything in a cell stays in the value column, one item under another, at its natural width. */
+    table.grid.stack > tbody > tr > td > * { grid-column: 2; justify-self: start; min-width: 0; max-width: 100%; }
+    table.grid.stack > tbody > tr > td:not([data-label]) > * { grid-column: 1; }
+    table.grid.stack > tbody > tr > td { row-gap: 2px; }
+    table.grid.stack .nowrap, table.grid.stack .truncate { max-width: none; white-space: normal; }
+    table.grid.stack .num { text-align: left; }
+    /* Rules: group headings between cards. */
+    table.grid.stack > tbody > tr.group-row { margin: var(--space-4) 0 var(--space-2); padding: 0; background: transparent; border: 0; box-shadow: none; }
+    table.grid.stack > tbody > tr.group-row > th { display: block; padding: 0; background: transparent; border: 0; }
+    /* Empty states span the card. */
+    table.grid.stack > tbody > tr.empty-row, table.grid.stack > tbody > tr > td.empty-row { text-align: center; }
+    /* Forms inside a card cell (WhatsApp numbers) wrap instead of pushing the card wider. */
+    table.grid.stack .number-add { flex-wrap: wrap; }
+}

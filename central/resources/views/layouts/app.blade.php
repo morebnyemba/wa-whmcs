@@ -48,7 +48,7 @@
 </head>
 <body class="app{{ $collapsed ? ' is-collapsed' : '' }}" @yield('body')>
 @include('partials.icons')
-<div class="page-progress" aria-hidden="true"><span class="page-progress-bar"></span><span class="page-progress-note">Still working…</span></div>
+<div class="page-progress" aria-hidden="true" hidden><span class="page-progress-bar"></span><span class="page-progress-note"></span></div>
 <a href="#main" class="skip-link">Skip to content</a>
 
 <aside class="sidebar" aria-label="Main navigation">

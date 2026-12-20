@@ -130,21 +130,21 @@
 
     <section class="section">
         <div class="section-head"><div><h2><x-icon name="phone" /> WhatsApp numbers</h2><p>Numbers registered with the Meta Cloud API. A shared number serves every installation.</p></div></div>
-        <div class="table-wrap">
-            <table class="grid">
+        <div class="table-wrap stack-wrap">
+            <table class="grid stack">
                 <thead>
                 <tr><th>Label</th><th>Number</th><th>Phone number ID</th><th>WABA</th><th>Installation</th><th>Quality</th><th>Status</th></tr>
                 </thead>
                 <tbody>
                 @forelse ($numbers as $number)
                     <tr>
-                        <td class="cell-strong">{{ $number->label }}</td>
-                        <td class="num nowrap">{{ $number->display_phone_number }}</td>
-                        <td class="mono">{{ $number->phone_number_id }}</td>
-                        <td class="mono">{{ $number->waba_id }}</td>
-                        <td>{{ $number->installation?->name ?? 'shared (all installations)' }}</td>
-                        <td><x-status :value="$number->quality_rating ?? 'unknown'" /></td>
-                        <td><x-status :value="$number->status" /></td>
+                        <td class="cell-strong" data-label="Label">{{ $number->label }}</td>
+                        <td class="num nowrap" data-label="Number">{{ $number->display_phone_number }}</td>
+                        <td class="mono" data-label="Phone number ID">{{ $number->phone_number_id }}</td>
+                        <td class="mono" data-label="WABA">{{ $number->waba_id }}</td>
+                        <td data-label="Installation">{{ $number->installation?->name ?? 'shared (all installations)' }}</td>
+                        <td data-label="Quality"><x-status :value="$number->quality_rating ?? 'unknown'" /></td>
+                        <td data-label="Status"><x-status :value="$number->status" /></td>
                     </tr>
                 @empty
                     <tr class="empty-row"><td colspan="7">No numbers registered.</td></tr>
