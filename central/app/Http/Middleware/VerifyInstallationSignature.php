@@ -33,6 +33,9 @@ class VerifyInstallationSignature
 
     public const MAX_BYTES = 1048576;
 
+    /** POST /api/v1/documents carries a base64 PDF (ADR-015): up to 3 MB of PDF, about 4.2 MB of body. */
+    public const MAX_DOCUMENT_BYTES = 4456448;
+
     public const PER_MINUTE = 600;
 
     /** One request in this many prunes expired nonces. */
@@ -42,13 +45,15 @@ class VerifyInstallationSignature
 
     public function handle(Request $request, Closure $next): Response
     {
+        $max = $request->is('api/v1/documents') ? self::MAX_DOCUMENT_BYTES : self::MAX_BYTES;
+        $tooLarge = 'The request body is larger than '.round($max / 1048576, 1).' MB.';
         $declared = $request->headers->get('Content-Length');
-        if ($declared !== null && ctype_digit($declared) && (int) $declared > self::MAX_BYTES) {
-            return self::error(413, 'payload_too_large', 'The request body is larger than 1 MB.');
+        if ($declared !== null && ctype_digit($declared) && (int) $declared > $max) {
+            return self::error(413, 'payload_too_large', $tooLarge);
         }
         $body = $request->getContent();
-        if (strlen($body) > self::MAX_BYTES) {
-            return self::error(413, 'payload_too_large', 'The request body is larger than 1 MB.');
+        if (strlen($body) > $max) {
+            return self::error(413, 'payload_too_large', $tooLarge);
         }
 
         $publicId = (string) $request->headers->get(HmacSigner::HEADER_INSTALLATION, '');

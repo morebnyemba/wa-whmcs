@@ -11,6 +11,7 @@ use Throwable;
 use WHMCS\Database\Capsule;
 use WHMCS\Module\Addon\Wagw\Capture\EventMapper;
 use WHMCS\Module\Addon\Wagw\Config;
+use WHMCS\Module\Addon\Wagw\Documents\InvoicePdf;
 use WHMCS\Module\Addon\Wagw\Outbox\Outbox;
 
 /**
@@ -23,7 +24,8 @@ use WHMCS\Module\Addon\Wagw\Outbox\Outbox;
  *      finished a run in the last FALLBACK_IDLE_SECONDS.
  *   2. client backfill: one page of BACKFILL_PAGE_SIZE clients recorded as client.upserted (needs
  *      capture_enabled only; local database work, no network).
- *   3. dispatch: claim due pending rows in batches of Config::dispatchBatchSize() (max 50), POST
+ *   3. dispatch: claim due pending rows; before posting a batch, upload the invoice PDF of each invoice event
+ *      in it (ADR-015, at most once per event, stopping PDF_RESERVE_SECONDS before the deadline), then in batches of Config::dispatchBatchSize() (max 50), POST
  *      /api/v1/events, apply per-event results (accepted|duplicate -> accepted, rejected -> rejected,
  *      missing -> retry). A failed request keeps the whole batch pending with Outbox backoff
  *      (1 min doubling to 60 min, never gives up) and ends the dispatch loop. No new batch starts after
@@ -83,6 +85,16 @@ final class Dispatcher
 
     public const KEY_BACKFILL_STATUS = 'backfill_status';
 
+    /** ADR-015: mod_wagw_state rows "pdf:<sha1 of event_key>" mark events whose PDF central has. */
+    public const PDF_STATE_PREFIX = 'pdf:';
+
+    public const KEY_PDF_UNAVAILABLE_LOGGED_AT = 'pdf_unavailable_logged_at';
+
+    /** No new PDF is generated when less than this is left of the run's budget. */
+    public const PDF_RESERVE_SECONDS = 12;
+
+    public const PDF_STATE_RETENTION_DAYS = 30;
+
     public const KEY_BACKFILL_CURSOR = 'backfill_cursor';
 
     public const KEY_BACKFILL_RECORDED = 'backfill_recorded';
@@ -100,14 +112,17 @@ final class Dispatcher
 
     private ?string $mysqlLockName = null;
 
+    private InvoicePdf $pdf;
+
     /**
      * @param null|Client   $client signed client; built from $config when null and the config is valid
      * @param null|callable $clock  fn(): DateTimeImmutable, used for the budget, backoff and state; defaults to UTC now
      */
-    public function __construct(private readonly Config $config, ?Client $client = null, ?callable $clock = null)
+    public function __construct(private readonly Config $config, ?Client $client = null, ?callable $clock = null, ?InvoicePdf $pdf = null)
     {
         $this->clock = $clock ?? static fn (): DateTimeImmutable => new DateTimeImmutable('now', new DateTimeZone('UTC'));
         $this->client = $client;
+        $this->pdf = $pdf ?? new InvoicePdf();
     }
 
     /**
@@ -326,6 +341,7 @@ final class Dispatcher
             $summary['batches']++;
             $summary['sent'] += count($rows);
 
+            $this->sendInvoicePdfs($rows, $deadline);
             $response = $this->client->postEvents(array_map(static fn (array $r): array => $r['payload'], $rows));
             $keys = array_map(static fn (array $r): string => $r['event_key'], $rows);
 
@@ -354,6 +370,69 @@ final class Dispatcher
         }
 
         return false;
+    }
+
+    /**
+     * ADR-015: uploads the invoice PDF of each invoice event in the batch before the events themselves, so the
+     * dashboard has it when it plans the notification. Best effort: a missing PDF only means the dashboard
+     * sends the text version after its wait. Never logs anything from the invoice but its id.
+     *
+     * @param list<array{id:int, event_key:string, event_type:string, payload:array<string,mixed>, attempts:int}> $rows
+     */
+    private function sendInvoicePdfs(array $rows, float $deadline): void
+    {
+        if (!$this->config->invoicePdfEnabled() || $this->client === null) {
+            return;
+        }
+        $done = [];
+        foreach ($rows as $row) {
+            if (!in_array($row['event_type'], InvoicePdf::EVENT_TYPES, true)) {
+                continue;
+            }
+            $invoiceId = InvoicePdf::invoiceIdOf($row['payload']);
+            $key = self::PDF_STATE_PREFIX.sha1($row['event_key']);
+            if ($invoiceId === null || isset($done[$invoiceId]) || $this->state($key) !== null) {
+                continue;
+            }
+            if ((float) $this->now()->format('U.u') > $deadline - self::PDF_RESERVE_SECONDS) {
+                return; // the next run picks up where this one stopped (events already sent fall back to text)
+            }
+            if (!$this->pdf->available()) {
+                $this->logPdfUnavailable();
+
+                return;
+            }
+
+            $pdf = $this->pdf->generate($invoiceId);
+            if ($pdf === null) {
+                Outbox::log('warning', 'Invoice PDF could not be generated', ['invoice_id' => $invoiceId, 'event_type' => $row['event_type']]);
+                $this->setState($key, 'failed');
+
+                continue;
+            }
+            $response = $this->client->postInvoicePdf($invoiceId, InvoicePdf::invoiceNumberOf($row['payload']), $pdf);
+            if ($response->ok()) {
+                $done[$invoiceId] = true;
+                $this->setState($key, 'sent');
+
+                continue;
+            }
+            Outbox::log('warning', 'Invoice PDF upload failed', ['invoice_id' => $invoiceId, 'code' => $response->errorCode(), 'status' => $response->status, 'request_id' => $response->requestId()]);
+            if ($response->status === 0 || $response->isRetryable()) {
+                return; // central unreachable or busy: the batch post will report it; retried next run
+            }
+            $this->setState($key, 'refused');
+        }
+    }
+
+    private function logPdfUnavailable(): void
+    {
+        $last = $this->stateTime(self::KEY_PDF_UNAVAILABLE_LOGGED_AT);
+        if ($last !== null && $this->now()->getTimestamp() - $last->getTimestamp() < 86400) {
+            return;
+        }
+        $this->setState(self::KEY_PDF_UNAVAILABLE_LOGGED_AT, $this->fmt($this->now()));
+        Outbox::log('warning', 'WHMCS pdfInvoice() is not available, so invoice PDFs are not sent. Invoice notifications fall back to text.', []);
     }
 
     /**
@@ -419,6 +498,8 @@ final class Dispatcher
             return null;
         }
         $pruned = Outbox::prune($now);
+        Capsule::table(self::STATE_TABLE)->where('name', 'like', self::PDF_STATE_PREFIX.'%')
+            ->where('updated_at', '<', $this->fmt($now->modify('-'.self::PDF_STATE_RETENTION_DAYS.' days')))->delete();
         $this->setState(self::KEY_LAST_PRUNE_AT, $this->fmt($now));
         if ($pruned['outbox'] > 0 || $pruned['log'] > 0) {
             Outbox::log('info', 'Pruned old rows', $pruned, $now);

@@ -7,6 +7,7 @@ use App\Domain\Audit\Audit;
 use App\Domain\Contacts\ContactMatcher;
 use App\Domain\Conversations\Message;
 use App\Domain\Conversations\MessageStatusMachine;
+use App\Domain\Documents\InvoiceDocuments;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -152,6 +153,8 @@ class InstallationRegistry
 
             return compact('conversations', 'messages', 'cancelled', 'numbers', 'clients', 'events', 'rules');
         });
+
+        $counts['documents'] = app(InvoiceDocuments::class)->forgetInstallation($id); // files: after the commit
 
         Audit::record('installation_deleted', null, ['installation_id' => $id, 'name' => $name, 'public_id' => $publicId] + $counts, null, $actor);
 

@@ -112,6 +112,12 @@ Otherwise, on the cPanel account that hosts **this WHMCS**: cPanel > **Cron Jobs
 On its first runs the dispatcher also **backfills your existing clients** to the dashboard (200 per run), so
 incoming WhatsApp messages can be matched to clients. It finishes on its own; the dashboard's Monitoring page shows the installation's last event and backlog.
 
+## 5a. Invoice PDFs (on by default)
+
+Invoice notifications can attach the invoice PDF and a View invoice button. The addon makes the PDF with WHMCS's own invoice generator during its cron run and sends it to the dashboard, which keeps it for 35 days. To stop sending PDFs from this WHMCS site, tick **Do not send invoice PDFs** in the addon settings: invoice notifications then go as text.
+
+If the addon log says `pdfInvoice() is not available`, this WHMCS version doesn't offer the generator to modules; notifications fall back to text.
+
 ## 6. Customer panel: read-only API credential (recommended)
 
 The dashboard shows each client's services, domains and unpaid invoices next to a conversation. It reads them

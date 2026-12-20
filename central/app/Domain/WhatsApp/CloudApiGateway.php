@@ -122,6 +122,32 @@ class CloudApiGateway implements WhatsAppGateway
         return $json['id'];
     }
 
+    public function uploadSampleHandle(string $appId, string $localPath, string $mimeType): string
+    {
+        $bytes = @file_get_contents($localPath);
+        if ($bytes === false || $bytes === '') {
+            throw new RuntimeException('Cannot read the sample file');
+        }
+        // Per developers.facebook.com/docs/graph-api/guides/upload (read 2026-12-20).
+        $session = $this->call(fn () => $this->http($this->mediaTimeout)->post($this->path($appId, 'uploads').'?'.http_build_query([
+            'file_name' => basename($localPath), 'file_length' => strlen($bytes), 'file_type' => $mimeType,
+        ])));
+        $sessionId = $session['id'] ?? null;
+        if (! is_string($sessionId) || ! preg_match('/^upload:[A-Za-z0-9_.=?&\-]+$/', $sessionId)) {
+            throw new GatewayException(new MetaError(ErrorClassifier::CLASS_RETRYABLE, null, 'Upload session returned no id'));
+        }
+        $json = $this->call(fn () => Http::withHeaders(['Authorization' => 'OAuth '.$this->accessToken, 'file_offset' => '0'])
+            ->acceptJson()->withUserAgent('wagw-central')
+            ->connectTimeout($this->connectTimeout)->timeout($this->mediaTimeout)
+            ->withBody($bytes, $mimeType)
+            ->post($this->baseUrl.'/'.$this->graphVersion.'/'.$sessionId));
+        if (! is_string($json['h'] ?? null) || $json['h'] === '') {
+            throw new GatewayException(new MetaError(ErrorClassifier::CLASS_RETRYABLE, null, 'Upload returned no file handle'));
+        }
+
+        return $json['h'];
+    }
+
     public function getMedia(string $mediaId): array
     {
         $json = $this->call(fn () => $this->http($this->sendTimeout)->get($this->path($mediaId)));

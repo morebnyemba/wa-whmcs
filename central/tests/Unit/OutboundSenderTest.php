@@ -6,6 +6,7 @@ use App\Domain\Contacts\WaContact;
 use App\Domain\Conversations\Conversation;
 use App\Domain\Conversations\Message;
 use App\Domain\Conversations\MessageStatusMachine;
+use App\Domain\Documents\InvoiceDocuments;
 use App\Domain\Integrations\Installation;
 use App\Domain\Monitoring\SystemStatus;
 use App\Domain\Notifications\MessagingLimitGuard;
@@ -615,7 +616,7 @@ class OutboundSenderTest extends TestCase
 
     public function test_wagw_run_writes_runner_last_error_and_fails_when_a_stage_throws(): void
     {
-        $this->app->instance(OutboundSender::class, new class($this->fake, new MessagingLimitGuard) extends OutboundSender
+        $this->app->instance(OutboundSender::class, new class($this->fake, new MessagingLimitGuard, new InvoiceDocuments($this->fake)) extends OutboundSender
         {
             public function drain(?float $deadline = null, ?int $max = null): array
             {

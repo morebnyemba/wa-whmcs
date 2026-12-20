@@ -8,6 +8,10 @@ namespace App\Domain\Templates;
  * them in WhatsApp Manager; once synced, a template whose name and language match an entry gets its parameter
  * map linked automatically (0.2.8, RuleAutoLinker): a rule with no template gets its APPROVED library template and
  * map, and blank slots are filled. Enabling a rule stays an explicit admin decision.
+ *
+ * ADR-015: entries with "header_format": "DOCUMENT" attach the invoice PDF pushed by the addon and carry a
+ * View invoice URL button ({app_url}/i/{{1}}); each names a text-only "fallback" entry used when the PDF has
+ * not arrived. They come before their fallback in the file, so they are preferred once approved.
  */
 class TemplateLibrary
 {
@@ -49,17 +53,41 @@ class TemplateLibrary
         return null;
     }
 
+    /** True for an ADR-015 template whose header is the invoice PDF. */
+    public static function hasDocumentHeader(array $entry): bool
+    {
+        return strtoupper((string) ($entry['header_format'] ?? 'TEXT')) === 'DOCUMENT';
+    }
+
+    /** The library entry this one falls back to when its document is missing (ADR-015), or null. */
+    public static function fallbackOf(array $entry): ?array
+    {
+        $name = $entry['fallback'] ?? null;
+        if (! is_string($name) || $name === '') {
+            return null;
+        }
+
+        return self::find($name, (string) $entry['language']);
+    }
+
     /**
      * The library entry as a Meta create-template request (ADR-014): header, body with one example per
-     * positional placeholder, footer. Shapes per developers.facebook.com templates/components (read 2026-12-19).
+     * positional placeholder, footer, and URL buttons (ADR-015). A DOCUMENT header needs $headerHandle, a
+     * Resumable Upload handle for the sample PDF. "{app_url}" in a button URL becomes this dashboard's URL.
+     * Shapes per developers.facebook.com message-templates/components (read 2026-12-20).
      *
      * @param  array<string, mixed>  $entry
      * @return array<string, mixed>
      */
-    public static function toMetaPayload(array $entry): array
+    public static function toMetaPayload(array $entry, ?string $headerHandle = null): array
     {
         $components = [];
-        if (($entry['header'] ?? '') !== '') {
+        if (self::hasDocumentHeader($entry)) {
+            if ($headerHandle === null || $headerHandle === '') {
+                throw new \InvalidArgumentException('A DOCUMENT header needs a sample file handle.');
+            }
+            $components[] = ['type' => 'HEADER', 'format' => 'DOCUMENT', 'example' => ['header_handle' => [$headerHandle]]];
+        } elseif (($entry['header'] ?? '') !== '') {
             $components[] = ['type' => 'HEADER', 'format' => 'TEXT', 'text' => (string) $entry['header']];
         }
 
@@ -75,6 +103,19 @@ class TemplateLibrary
             $components[] = ['type' => 'FOOTER', 'text' => (string) $entry['footer']];
         }
 
+        $buttons = [];
+        foreach ((array) ($entry['buttons'] ?? []) as $button) {
+            $url = self::appUrl((string) $button['url']);
+            $b = ['type' => 'URL', 'text' => (string) $button['text'], 'url' => $url];
+            if (str_contains($url, '{{1}}')) {
+                $b['example'] = [str_replace('{{1}}', (string) ($button['example'] ?? 'example'), $url)];
+            }
+            $buttons[] = $b;
+        }
+        if ($buttons !== []) {
+            $components[] = ['type' => 'BUTTONS', 'buttons' => $buttons];
+        }
+
         return [
             'name' => (string) $entry['name'],
             'language' => (string) $entry['language'],
@@ -84,9 +125,16 @@ class TemplateLibrary
         ];
     }
 
+    /** Replaces "{app_url}" with APP_URL (https, no trailing slash). */
+    public static function appUrl(string $url): string
+    {
+        return str_replace('{app_url}', rtrim((string) config('app.url'), '/'), $url);
+    }
+
     /**
-     * Suggested parameter map for a synced template (slot => payload path), or [] when the template is not a
-     * library template or its placeholders no longer match the library's (someone edited it in Meta).
+     * Suggested parameter map for a synced template (slot => payload path), in TemplateSync::parametersOf
+     * order (header text, body, URL buttons), or [] when the template is not a library template or its
+     * placeholders no longer match the library's (someone edited it in Meta).
      *
      * @return array<int|string, string>
      */
@@ -96,14 +144,28 @@ class TemplateLibrary
         if ($entry === null || $template->param_style !== 'positional') {
             return [];
         }
+        $byPosition = [];
+        foreach ((array) $entry['params'] as $param) {
+            $byPosition[(int) $param['position']] = (string) $param['path'];
+        }
+        $buttons = array_values((array) ($entry['buttons'] ?? []));
+
         $params = TemplateSync::parametersOf($template);
-        $body = array_values(array_filter($params, fn (array $p) => $p['component'] === 'body'));
-        if (count($body) !== count($params) || count($body) !== count($entry['params'])) {
+        $bodyCount = count(array_filter($params, fn (array $p) => $p['component'] === 'body'));
+        if ($bodyCount !== count($byPosition)) {
             return [];
         }
         $map = [];
-        foreach ($entry['params'] as $i => $param) {
-            $map[$i] = (string) $param['path'];
+        foreach ($params as $i => $p) {
+            $path = match ($p['component']) {
+                'body' => $byPosition[(int) $p['key']] ?? null,
+                'button' => isset($buttons[$p['index'] ?? -1]['path']) ? (string) $buttons[$p['index']]['path'] : null,
+                default => null,
+            };
+            if ($path === null) {
+                return [];
+            }
+            $map[$i] = $path;
         }
 
         return $map;

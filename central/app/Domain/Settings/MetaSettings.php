@@ -29,6 +29,8 @@ class MetaSettings
         'app_secret' => ['App secret', true, 'WAGW_META_APP_SECRET', ['string', 'min:16', 'max:128', 'regex:/^\S+$/']],
         'verify_token' => ['Webhook verify token', true, 'WAGW_META_VERIFY_TOKEN', ['string', 'min:16', 'max:128', 'regex:/^[A-Za-z0-9._~-]+$/']],
         'waba_id' => ['WhatsApp Business Account ID', false, 'WAGW_META_WABA_ID', ['string', 'regex:/^\d{5,25}$/']],
+        // ADR-015: only needed to submit templates with a PDF header (Resumable Upload API).
+        'app_id' => ['Meta app ID', false, 'WAGW_META_APP_ID', ['string', 'regex:/^\d{5,25}$/']],
     ];
 
     private const KEY_PREFIX = 'meta.';
@@ -126,6 +128,7 @@ class MetaSettings
             'app_secret.regex' => 'The app secret cannot contain spaces.',
             'verify_token.regex' => 'Use only letters, digits, dot, dash, underscore or tilde in the verify token.',
             'waba_id.regex' => 'The WhatsApp Business Account ID is a number (5 to 25 digits).',
+            'app_id.regex' => 'The Meta app ID is a number (5 to 25 digits).',
         ])->validate();
 
         $changed = [];

@@ -6,9 +6,12 @@ use App\Domain\Conversations\Conversation;
 use App\Domain\Conversations\Media;
 use App\Domain\Conversations\Message;
 use App\Domain\Conversations\MessageStatusMachine;
+use App\Domain\Documents\DocumentPending;
+use App\Domain\Documents\InvoiceDocuments;
 use App\Domain\Monitoring\SystemStatus;
 use App\Domain\Notifications\MessagingLimitGuard;
 use App\Domain\WhatsApp\ErrorClassifier;
+use App\Domain\WhatsApp\GatewayException;
 use App\Domain\WhatsApp\MetaError;
 use App\Domain\WhatsApp\SendResult;
 use App\Domain\WhatsApp\WhatsAppGateway;
@@ -85,6 +88,7 @@ class OutboundSender
     public function __construct(
         private readonly WhatsAppGateway $gateway,
         private readonly MessagingLimitGuard $guard,
+        private readonly InvoiceDocuments $documents,
     ) {}
 
     /**
@@ -298,6 +302,11 @@ class OutboundSender
 
         try {
             $send = $this->buildSend($message, (string) $phoneNumberId, (string) $to);
+        } catch (DocumentPending) {
+            // ADR-015: the invoice PDF has not arrived from WHMCS yet; look again in a minute (attempt not counted).
+            $this->deferUncounted($message, now()->addMinute(), null, 'Waiting for the invoice PDF from WHMCS');
+
+            return self::RESULT_DEFERRED;
         } catch (InvalidArgumentException $e) {
             return $this->fail($message, null, $e->getMessage());
         }
@@ -324,8 +333,20 @@ class OutboundSender
                 throw new InvalidArgumentException('Template parameters are missing on the message');
             }
             $components = is_array($p['components'] ?? null) ? $p['components'] : [];
+            $name = $p['name'];
+            $language = $p['language'];
 
-            return fn () => $this->gateway->sendTemplate($phoneNumberId, $to, $p['name'], $p['language'], $components, $uuid);
+            if (is_array($p['document'] ?? null)) {
+                try {
+                    [$name, $language, $components] = $this->withDocument($message, $p, $phoneNumberId);
+                } catch (GatewayException $e) {
+                    $error = $e->error;
+
+                    return fn () => SendResult::failed($error); // upload failed: classified like a send failure
+                }
+            }
+
+            return fn () => $this->gateway->sendTemplate($phoneNumberId, $to, $name, $language, $components, $uuid);
         }
 
         if ($message->type === 'text') {
@@ -423,6 +444,46 @@ class OutboundSender
     }
 
     // ---- helpers -------------------------------------------------------------------------------------------
+
+    /**
+     * ADR-015: puts the invoice PDF in the template's DOCUMENT header. The PDF comes from the addon; while it
+     * is missing the message waits (DocumentPending) up to wagw.documents.wait_minutes after it was planned,
+     * then switches to the rendered text fallback, or fails when there is none.
+     *
+     * @param  array<string, mixed>  $p  template_params
+     * @return array{0: string, 1: string, 2: list<array<string, mixed>>}
+     *
+     * @throws DocumentPending|GatewayException|InvalidArgumentException
+     */
+    private function withDocument(Message $message, array $p, string $phoneNumberId): array
+    {
+        $d = $p['document'];
+        $doc = $this->documents->latest((int) ($d['installation_id'] ?? 0), (int) ($d['invoice_id'] ?? 0));
+        $mediaId = $doc !== null ? $this->documents->mediaIdFor($doc, $phoneNumberId) : null;
+
+        if ($mediaId === null) {
+            $waitUntil = Carbon::parse($message->created_at)->addMinutes(max(0, (int) config('wagw.documents.wait_minutes', 10)));
+            if (now()->lt($waitUntil)) {
+                throw new DocumentPending;
+            }
+            $f = $p['fallback'] ?? null;
+            if (! is_array($f) || ! is_string($f['name'] ?? null) || ! is_string($f['language'] ?? null)) {
+                throw new InvalidArgumentException('The invoice PDF did not arrive from WHMCS and there is no approved text template to send instead');
+            }
+            $message->forceFill(['template_id' => $f['template_id'] ?? $message->template_id])->save();
+            $this->log('info', $message, 'document_fallback', ['template' => $f['name']]);
+
+            return [$f['name'], $f['language'], is_array($f['components'] ?? null) ? $f['components'] : []];
+        }
+
+        // Shape per Meta's send-template reference [VERIFY]: header parameter of type document with id + filename.
+        $header = ['type' => 'header', 'parameters' => [['type' => 'document', 'document' => [
+            'id' => $mediaId, 'filename' => (string) ($d['filename'] ?? 'Invoice.pdf'),
+        ]]]];
+        $components = array_values(array_filter((array) ($p['components'] ?? []), fn ($c) => ($c['type'] ?? null) !== 'header'));
+
+        return [(string) $p['name'], (string) $p['language'], array_merge([$header], $components)];
+    }
 
     /** @return array{token: string, ids: list<int>} */
     private function claim(int $limit): array

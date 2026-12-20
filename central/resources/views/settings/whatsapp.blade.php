@@ -15,6 +15,7 @@
         'app_secret' => 'Meta for Developers > your app > App settings > Basic > App secret. Used to check that webhooks really come from Meta.',
         'verify_token' => 'Any long random text; Meta sends it back once when you set up the webhook. Easiest: use “Generate a new verify token” below.',
         'waba_id' => 'WhatsApp Manager > Account tools > Phone numbers, or the WhatsApp Business Account ID shown in Business Settings.',
+        'app_id' => 'Optional. Only needed to submit the invoice templates that attach a PDF. Meta for Developers > your app > App settings > Basic > App ID.',
     ];
     $allSet = collect($status)->every(fn ($f) => $f['source'] !== null);
 @endphp
@@ -63,7 +64,7 @@
                                 {{ $f['source'] === null ? 'Not set' : ($f['source'] === 'dashboard' ? 'Set' : 'Set in .env') }}</span>
                         </div>
                         <input id="f-{{ $field }}" name="{{ $field }}" type="{{ $f['secret'] ? 'password' : 'text' }}"
-                               @if ($field === 'waba_id') inputmode="numeric" @endif
+                               @if ($field === 'waba_id' || $field === 'app_id') inputmode="numeric" @endif
                                autocomplete="off" spellcheck="false"
                                placeholder="{{ $f['source'] !== null ? ($f['secret'] ? '•••••••• (leave empty to keep)' : $f['value']) : 'Not set' }}">
                         <p class="hint">{{ $hints[$field] }}</p>

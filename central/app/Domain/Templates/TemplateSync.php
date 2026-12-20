@@ -122,6 +122,18 @@ class TemplateSync
         return $params;
     }
 
+    /** Format of the template's HEADER (TEXT, DOCUMENT, IMAGE, ...), or null without a header. */
+    public static function headerFormat(MessageTemplate $template): ?string
+    {
+        foreach ((array) $template->components_json as $component) {
+            if (strtoupper((string) ($component['type'] ?? '')) === 'HEADER') {
+                return strtoupper((string) ($component['format'] ?? 'TEXT'));
+            }
+        }
+
+        return null;
+    }
+
     /** Body text of a template, for previews. */
     public static function bodyText(MessageTemplate $template): string
     {

@@ -14,6 +14,7 @@ return [
         'app_secret' => env('WAGW_META_APP_SECRET'),
         'verify_token' => env('WAGW_META_VERIFY_TOKEN'),
         'waba_id' => env('WAGW_META_WABA_ID'),
+        'app_id' => env('WAGW_META_APP_ID'), // ADR-015: template PDF headers need a Resumable Upload handle
         'messaging_limit' => (int) env('WAGW_META_MESSAGING_LIMIT', 250),
         // T-11: cloud | fake (FakeGateway, for local development and staging dry-runs)
         'driver' => env('WAGW_META_DRIVER', 'cloud'),
@@ -53,6 +54,14 @@ return [
         'max_bytes' => (int) env('WAGW_MEDIA_MAX_BYTES', 26214400),
         // Received media (T-15) and its backups (T-22). Must be outside public/.
         'path' => env('WAGW_MEDIA_PATH') ?: storage_path('app/media'),
+    ],
+
+    // ADR-015: invoice PDFs pushed by the addon, attached to invoice notifications. Kept keep_days (personal data).
+    'documents' => [
+        'max_bytes' => (int) env('WAGW_DOCUMENT_MAX_BYTES', 3145728),
+        'keep_days' => (int) env('WAGW_DOCUMENT_KEEP_DAYS', 35),
+        // How long a notification waits for its invoice PDF before it falls back to the text template.
+        'wait_minutes' => (int) env('WAGW_DOCUMENT_WAIT_MINUTES', 10),
     ],
 
     // T-18 (FR-14 "Later"): admins may send JPEG/PNG images and PDF documents only when this is on.

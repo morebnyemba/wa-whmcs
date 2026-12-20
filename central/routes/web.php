@@ -14,6 +14,7 @@ use App\Http\Controllers\Dashboard\NotificationController;
 use App\Http\Controllers\Dashboard\PollController;
 use App\Http\Controllers\Dashboard\ReplyController;
 use App\Http\Controllers\Dashboard\SidebarController;
+use App\Http\Controllers\InvoiceLinkController;
 use App\Http\Controllers\Settings\AdminController;
 use App\Http\Controllers\Settings\InstallationController;
 use App\Http\Controllers\Settings\RuleController;
@@ -136,6 +137,10 @@ Route::middleware('auth')->group(function () {
     Route::post('/media/{media}/retry', [MediaController::class, 'retry'])
         ->whereNumber('media')->middleware('throttle:20,1,media.retry')->name('media.retry');
 });
+
+// ADR-015: public "View invoice" button target; a signed token redirects to the installation's WHMCS.
+Route::get('/i/{token}', InvoiceLinkController::class)->where('token', '[A-Za-z0-9_-]{24}')
+    ->middleware('throttle:60,1,invoice.link')->name('invoice.link');
 
 // 0.2.7: contacts list, client profile and on-demand sync from WHMCS.
 Route::middleware('auth')->group(function () {

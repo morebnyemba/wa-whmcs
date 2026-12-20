@@ -2,6 +2,7 @@
 
 namespace App\Domain\Operations;
 
+use App\Domain\Documents\InvoiceDocuments;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -35,7 +36,7 @@ class Pruner
         $this->sleepMs = max(0, $sleepMs ?? (int) config('wagw.retention.sleep_ms', 50));
     }
 
-    /** @return array{webhook_events: int, whmcs_event_payloads: int, used_nonces: int, media_expired: int, messages: int, audit_logs: int, batches: int} */
+    /** @return array{webhook_events: int, whmcs_event_payloads: int, used_nonces: int, media_expired: int, messages: int, audit_logs: int, invoice_documents: int, batches: int} */
     public function prune(): array
     {
         $this->batches = 0;
@@ -48,6 +49,8 @@ class Pruner
             'media_expired' => $this->expireMedia($days('media_days', 365)),
             'messages' => $this->pruneMessages($days('messages_days', 1095)),
             'audit_logs' => $this->deleteByIds('audit_logs', fn ($q) => $q->where('created_at', '<', $days('audit_logs_days', 730)->format('Y-m-d H:i:s'))),
+            // ADR-015: invoice PDFs hold personal data; kept wagw.documents.keep_days (default 35).
+            'invoice_documents' => app(InvoiceDocuments::class)->prune(),
         ];
         $result['batches'] = $this->batches;
 

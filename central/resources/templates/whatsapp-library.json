@@ -1,5 +1,49 @@
 [
   {
+    "name": "invoice_created_pdf",
+    "event_type": "invoice.created",
+    "language": "en_US",
+    "category": "UTILITY",
+    "param_style": "positional",
+    "header_format": "DOCUMENT",
+    "header": null,
+    "body": "Hello {{1}},\n\nA new invoice has been issued on your account. The invoice is attached to this message as a PDF.\n\n*Invoice:* {{2}}\n*Amount due:* {{3}}\n*Due date:* {{4}}\n\nTap View invoice to open it in your client area and pay securely. Paying before the due date keeps your services running without interruption.\n\nIf you have already paid or have a question about this invoice, reply to this message and our team will help.",
+    "footer": "Reply STOP to opt out of WhatsApp updates",
+    "params": [
+      {
+        "position": 1,
+        "path": "client.first_name",
+        "example": "Jane"
+      },
+      {
+        "position": 2,
+        "path": "invoice.number",
+        "example": "INV-1042"
+      },
+      {
+        "position": 3,
+        "path": "invoice.total",
+        "example": "$25.00"
+      },
+      {
+        "position": 4,
+        "path": "invoice.due_date",
+        "example": "2026-12-31"
+      }
+    ],
+    "buttons": [
+      {
+        "type": "URL",
+        "text": "View invoice",
+        "url": "{app_url}/i/{{1}}",
+        "path": "invoice.link",
+        "example": "AAEAAAQSSampleInvoiceLnk"
+      }
+    ],
+    "fallback": "invoice_created",
+    "notes": "ADR-015: the invoice PDF from WHMCS as the header and a View invoice button. Falls back to invoice_created when the PDF has not arrived."
+  },
+  {
     "name": "invoice_created",
     "event_type": "invoice.created",
     "language": "en_US",
@@ -31,6 +75,50 @@
       }
     ],
     "notes": null
+  },
+  {
+    "name": "invoice_payment_reminder_pdf",
+    "event_type": "invoice.reminder",
+    "language": "en_US",
+    "category": "UTILITY",
+    "param_style": "positional",
+    "header_format": "DOCUMENT",
+    "header": null,
+    "body": "Hello {{1}},\n\nThis is a reminder that invoice {{2}} is due soon. A copy is attached as a PDF.\n\n*Amount due:* {{3}}\n*Due date:* {{4}}\n\nTo avoid any interruption, tap View invoice and pay before the due date. If you pay automatically by card or debit order, you do not need to do anything.\n\nAlready paid? Please ignore this message, or reply with your payment reference and we will match it for you.",
+    "footer": "Reply STOP to opt out of WhatsApp updates",
+    "params": [
+      {
+        "position": 1,
+        "path": "client.first_name",
+        "example": "Jane"
+      },
+      {
+        "position": 2,
+        "path": "invoice.number",
+        "example": "INV-1042"
+      },
+      {
+        "position": 3,
+        "path": "invoice.balance",
+        "example": "$25.00"
+      },
+      {
+        "position": 4,
+        "path": "invoice.due_date",
+        "example": "2026-12-31"
+      }
+    ],
+    "buttons": [
+      {
+        "type": "URL",
+        "text": "View invoice",
+        "url": "{app_url}/i/{{1}}",
+        "path": "invoice.link",
+        "example": "AAEAAAQSSampleInvoiceLnk"
+      }
+    ],
+    "fallback": "invoice_payment_reminder",
+    "notes": "ADR-015: the invoice PDF from WHMCS as the header and a View invoice button. Falls back to invoice_payment_reminder when the PDF has not arrived."
   },
   {
     "name": "invoice_payment_reminder",
@@ -66,6 +154,50 @@
     "notes": null
   },
   {
+    "name": "invoice_overdue_notice_pdf",
+    "event_type": "invoice.overdue",
+    "language": "en_US",
+    "category": "UTILITY",
+    "param_style": "positional",
+    "header_format": "DOCUMENT",
+    "header": null,
+    "body": "Hello {{1}},\n\nInvoice {{2}} is now overdue and we have not yet received payment. A copy is attached as a PDF.\n\n*Outstanding balance:* {{3}}\n*Original due date:* {{4}}\n\nPlease tap View invoice and pay as soon as possible. Services linked to an overdue invoice may be suspended automatically, which can take websites and email offline.\n\nIf you are having trouble paying or believe this is a mistake, reply to this message and we will work it out with you.",
+    "footer": "Reply STOP to opt out of WhatsApp updates",
+    "params": [
+      {
+        "position": 1,
+        "path": "client.first_name",
+        "example": "Jane"
+      },
+      {
+        "position": 2,
+        "path": "invoice.number",
+        "example": "INV-1042"
+      },
+      {
+        "position": 3,
+        "path": "invoice.balance",
+        "example": "$25.00"
+      },
+      {
+        "position": 4,
+        "path": "invoice.due_date",
+        "example": "2026-12-31"
+      }
+    ],
+    "buttons": [
+      {
+        "type": "URL",
+        "text": "View invoice",
+        "url": "{app_url}/i/{{1}}",
+        "path": "invoice.link",
+        "example": "AAEAAAQSSampleInvoiceLnk"
+      }
+    ],
+    "fallback": "invoice_overdue_notice",
+    "notes": "ADR-015: the invoice PDF from WHMCS as the header and a View invoice button. Falls back to invoice_overdue_notice when the PDF has not arrived."
+  },
+  {
     "name": "invoice_overdue_notice",
     "event_type": "invoice.overdue",
     "language": "en_US",
@@ -99,6 +231,45 @@
     "notes": null
   },
   {
+    "name": "invoice_payment_received_pdf",
+    "event_type": "invoice.paid",
+    "language": "en_US",
+    "category": "UTILITY",
+    "param_style": "positional",
+    "header_format": "DOCUMENT",
+    "header": null,
+    "body": "Hello {{1}},\n\nThank you. We have received your payment and invoice {{2}} is now marked as paid. The paid invoice is attached as a PDF for your records.\n\n*Invoice total:* {{3}}\n\nNo further action is needed, and any services on hold for this invoice are released automatically. Tap View invoice to see it in your client area.\n\nIf anything about this payment looks wrong, reply to this message and we will look into it.",
+    "footer": "Reply STOP to opt out of WhatsApp updates",
+    "params": [
+      {
+        "position": 1,
+        "path": "client.first_name",
+        "example": "Jane"
+      },
+      {
+        "position": 2,
+        "path": "invoice.number",
+        "example": "INV-1042"
+      },
+      {
+        "position": 3,
+        "path": "invoice.total",
+        "example": "$25.00"
+      }
+    ],
+    "buttons": [
+      {
+        "type": "URL",
+        "text": "View invoice",
+        "url": "{app_url}/i/{{1}}",
+        "path": "invoice.link",
+        "example": "AAEAAAQSSampleInvoiceLnk"
+      }
+    ],
+    "fallback": "invoice_payment_received",
+    "notes": "ADR-015: the invoice PDF from WHMCS as the header and a View invoice button. Falls back to invoice_payment_received when the PDF has not arrived."
+  },
+  {
     "name": "invoice_payment_received",
     "event_type": "invoice.paid",
     "language": "en_US",
@@ -125,6 +296,50 @@
       }
     ],
     "notes": null
+  },
+  {
+    "name": "invoice_payment_failed_pdf",
+    "event_type": "payment.failed",
+    "language": "en_US",
+    "category": "UTILITY",
+    "param_style": "positional",
+    "header_format": "DOCUMENT",
+    "header": null,
+    "body": "Hello {{1}},\n\nWe tried to collect payment for invoice {{2}}, but the payment did not go through. The invoice is attached as a PDF.\n\n*Amount outstanding:* {{3}}\n*Due date:* {{4}}\n\nThis can happen when a card has expired, the available balance was too low or the bank declined the charge. Tap View invoice to pay with another method, or update your saved payment details in your client area.\n\nYour services stay active for now, but they may be suspended if the invoice is still unpaid after the due date. Reply here if you need help.",
+    "footer": "Reply STOP to opt out of WhatsApp updates",
+    "params": [
+      {
+        "position": 1,
+        "path": "client.first_name",
+        "example": "Jane"
+      },
+      {
+        "position": 2,
+        "path": "invoice.number",
+        "example": "INV-1042"
+      },
+      {
+        "position": 3,
+        "path": "invoice.balance",
+        "example": "$25.00"
+      },
+      {
+        "position": 4,
+        "path": "invoice.due_date",
+        "example": "2026-12-31"
+      }
+    ],
+    "buttons": [
+      {
+        "type": "URL",
+        "text": "View invoice",
+        "url": "{app_url}/i/{{1}}",
+        "path": "invoice.link",
+        "example": "AAEAAAQSSampleInvoiceLnk"
+      }
+    ],
+    "fallback": "invoice_payment_failed",
+    "notes": "ADR-015: the invoice PDF from WHMCS as the header and a View invoice button. Falls back to invoice_payment_failed when the PDF has not arrived."
   },
   {
     "name": "invoice_payment_failed",

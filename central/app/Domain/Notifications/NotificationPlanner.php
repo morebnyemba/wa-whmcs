@@ -5,10 +5,14 @@ namespace App\Domain\Notifications;
 use App\Domain\Contacts\WhmcsClient;
 use App\Domain\Conversations\Conversation;
 use App\Domain\Conversations\MessageStatusMachine;
+use App\Domain\Documents\InvoiceDocuments;
+use App\Domain\Documents\InvoiceLink;
 use App\Domain\Events\WhmcsEvent;
 use App\Domain\Templates\MessageTemplate;
 use App\Domain\Templates\MissingParameterException;
+use App\Domain\Templates\TemplateLibrary;
 use App\Domain\Templates\TemplateRenderer;
+use App\Domain\Templates\TemplateSync;
 use App\Domain\WhatsApp\WhatsappNumber;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -88,7 +92,7 @@ class NotificationPlanner
     public function plan(WhmcsEvent $event): array
     {
         $installationId = (int) $event->installation_id;
-        $envelope = (array) $event->payload;
+        $envelope = self::withInvoiceLink((array) $event->payload, $installationId);
         $result = ['outcome' => self::OUTCOME_IGNORED, 'reason' => null, 'message_id' => null, 'rule_id' => null, 'created' => false];
 
         if (in_array($event->event_type, self::DIRECTORY_ONLY, true)) {
@@ -139,11 +143,20 @@ class NotificationPlanner
         }
 
         $rendered = null;
+        $document = null;
         if ($reason === null) {
             try {
                 $rendered = $this->renderer->render($template, (array) $rule->param_map, $envelope);
+                // ADR-015: a DOCUMENT header carries the invoice PDF, attached when the message is sent.
+                if (TemplateSync::headerFormat($template) === 'DOCUMENT') {
+                    $document = $this->documentFor($template, $envelope, $installationId);
+                    if ($document === null) {
+                        throw new MissingParameterException('header', 'document', 'invoice.id');
+                    }
+                }
             } catch (MissingParameterException $e) {
                 $reason = self::SKIP_MISSING_PARAM;
+                $rendered = null;
                 Log::warning('wagw.notification.missing_param', ['event_id' => $event->id, 'rule_id' => $rule->id,
                     'component' => $e->component, 'key' => $e->key, 'path' => $e->path]);
             }
@@ -166,7 +179,7 @@ class NotificationPlanner
                 'name' => $template->name,
                 'language' => $template->language,
                 'components' => $rendered['components'],
-            ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) : null,
+            ] + ($document ?? []), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) : null,
             'skip_reason' => $reason,
             'priority' => max(1, min(9, (int) $rule->priority)),
             'attempts' => 0,
@@ -229,6 +242,77 @@ class NotificationPlanner
         }
 
         return $this->templates[$id];
+    }
+
+    /**
+     * ADR-015: adds subject.invoice.link, the signed token of the "View invoice" button, when the event names
+     * an invoice (subject.invoice.id, or subject.payment.invoice_id).
+     *
+     * @param  array<string, mixed>  $envelope
+     * @return array<string, mixed>
+     */
+    public static function withInvoiceLink(array $envelope, int $installationId): array
+    {
+        $invoiceId = self::invoiceId($envelope);
+        if ($invoiceId === null || $installationId < 1 || $installationId > 65535) {
+            return $envelope;
+        }
+        $subject = is_array($envelope['subject'] ?? null) ? $envelope['subject'] : [];
+        $invoice = is_array($subject['invoice'] ?? null) ? $subject['invoice'] : ['id' => $invoiceId];
+        $invoice['link'] = InvoiceLink::token($installationId, $invoiceId);
+        $subject['invoice'] = $invoice;
+        $envelope['subject'] = $subject;
+
+        return $envelope;
+    }
+
+    /** @param array<string, mixed> $envelope */
+    public static function invoiceId(array $envelope): ?int
+    {
+        $id = $envelope['subject']['invoice']['id'] ?? $envelope['subject']['payment']['invoice_id'] ?? null;
+
+        return is_numeric($id) && (int) $id >= 1 && (int) $id <= 4294967295 ? (int) $id : null;
+    }
+
+    /**
+     * What OutboundSender needs to attach the invoice PDF, plus the rendered text fallback (the library's
+     * "fallback" template, if APPROVED on the same WABA) for when the PDF never arrives. Null without an invoice.
+     *
+     * @param  array<string, mixed>  $envelope
+     * @return array{document: array<string, mixed>, fallback?: array<string, mixed>}|null
+     */
+    private function documentFor(MessageTemplate $template, array $envelope, int $installationId): ?array
+    {
+        $invoiceId = self::invoiceId($envelope);
+        if ($invoiceId === null) {
+            return null;
+        }
+        $number = $envelope['subject']['invoice']['number'] ?? null;
+        $out = ['document' => [
+            'kind' => 'invoice_pdf',
+            'installation_id' => $installationId,
+            'invoice_id' => $invoiceId,
+            'filename' => InvoiceDocuments::filename(is_scalar($number) ? (string) $number : null, $invoiceId),
+        ]];
+
+        $entry = TemplateLibrary::find((string) $template->name, (string) $template->language);
+        $fallbackEntry = $entry !== null ? TemplateLibrary::fallbackOf($entry) : null;
+        if ($fallbackEntry !== null) {
+            $fallback = MessageTemplate::query()->where('waba_id', $template->waba_id)->where('name', $fallbackEntry['name'])
+                ->where('language', $fallbackEntry['language'])->where('meta_status', 'APPROVED')->first();
+            $map = $fallback !== null ? TemplateLibrary::suggestedMap($fallback) : [];
+            if ($fallback !== null && ($map !== [] || TemplateSync::parametersOf($fallback) === [])) {
+                try {
+                    $r = $this->renderer->render($fallback, $map, $envelope);
+                    $out['fallback'] = ['name' => $fallback->name, 'language' => $fallback->language,
+                        'components' => $r['components'], 'template_id' => (int) $fallback->id];
+                } catch (MissingParameterException) {
+                    // no fallback: the message waits for the PDF and fails if it never comes
+                }
+            }
+        }
+
+        return $out;
     }
 
     /** The installation's own active number if it has one, else the shared number (ADR-007). */

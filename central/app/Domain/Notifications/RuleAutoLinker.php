@@ -11,7 +11,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Links rules to the recommended templates automatically (0.2.8, ADR-014 addendum).
+ * Links rules to the recommended templates automatically (0.2.8, ADR-014 addendum; PDF upgrade 0.2.9, ADR-015).
  *
  * For each rule, the library names the template for its event (resources/templates/whatsapp-library.json).
  * When that template is APPROVED on Meta:
@@ -60,6 +60,20 @@ class RuleAutoLinker
                 continue;
             }
 
+            // ADR-015: a rule on a text invoice template moves to its approved PDF version (same WABA), but only
+            // while its map is still the library's, so a customised rule is left alone. Enabled stays as it was.
+            $upgrade = self::pdfUpgradeFor($template, $approved);
+            if ($upgrade !== null && array_values($map) === array_values(TemplateLibrary::suggestedMap($template))) {
+                $upgradeMap = TemplateLibrary::suggestedMap($upgrade);
+                if ($upgradeMap !== []) {
+                    $rule->forceFill(['template_id' => $upgrade->id, 'param_map' => $upgradeMap, 'updated_at' => now()])->save();
+                    Audit::record('rule_auto_linked', $rule, ['event_type' => $rule->event_type, 'template_id' => $upgrade->id, 'upgraded_from' => $template->id], admin: null);
+                    $stats['linked']++;
+
+                    continue;
+                }
+            }
+
             if (TemplateRenderer::mapIsComplete($template, $map)) {
                 continue;
             }
@@ -93,6 +107,26 @@ class RuleAutoLinker
         }
 
         return $map;
+    }
+
+    /**
+     * The APPROVED PDF-header library template whose fallback is $template, on the same WABA, or null.
+     *
+     * @param  Collection<string, Collection<int, MessageTemplate>>  $approved
+     */
+    private static function pdfUpgradeFor(MessageTemplate $template, $approved): ?MessageTemplate
+    {
+        foreach (TemplateLibrary::all() as $entry) {
+            if (! TemplateLibrary::hasDocumentHeader($entry) || ($entry['fallback'] ?? null) !== $template->name
+                || $entry['language'] !== $template->language) {
+                continue;
+            }
+
+            return $approved->get((string) $entry['name'])?->first(fn (MessageTemplate $t) => $t->language === $template->language
+                && $t->waba_id === $template->waba_id);
+        }
+
+        return null;
     }
 
     /**

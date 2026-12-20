@@ -21,7 +21,9 @@ class TemplateLibraryTest extends TestCase
 
     public function test_there_is_one_template_for_every_notifiable_event(): void
     {
-        $events = array_column(TemplateLibrary::all(), 'event_type');
+        // ADR-015 PDF variants are extra; every event has exactly one text-only template.
+        $text = array_filter(TemplateLibrary::all(), fn (array $t) => ! TemplateLibrary::hasDocumentHeader($t));
+        $events = array_column($text, 'event_type');
         sort($events);
         $expected = NotificationRule::notifiableEventTypes();
         sort($expected);
@@ -39,10 +41,22 @@ class TemplateLibraryTest extends TestCase
             $this->assertSame('UTILITY', $t['category'], $n);
             $this->assertSame('en_US', $t['language'], $n);
             $this->assertLessThanOrEqual(1024, mb_strlen($t['body']), "$n: body at most 1024 characters");
-            $this->assertLessThanOrEqual(60, mb_strlen($t['header']), "$n: header at most 60 characters");
+            $this->assertLessThanOrEqual(60, mb_strlen((string) $t['header']), "$n: header at most 60 characters");
             $this->assertLessThanOrEqual(60, mb_strlen($t['footer']), "$n: footer at most 60 characters");
             $this->assertStringNotContainsString('{{', $t['footer'], "$n: footers do not support variables");
-            $this->assertStringNotContainsString('{{', $t['header'], "$n: the header is static text");
+            $this->assertStringNotContainsString('{{', (string) $t['header'], "$n: the header is static text");
+            if (TemplateLibrary::hasDocumentHeader($t)) {
+                $fallback = TemplateLibrary::fallbackOf($t);
+                $this->assertNotNull($fallback, "$n: a PDF template names a text fallback");
+                $this->assertSame($t['event_type'], $fallback['event_type'], $n);
+                $this->assertFalse(TemplateLibrary::hasDocumentHeader($fallback), $n);
+                $this->assertSame(array_column($fallback['params'], 'path'), array_column($t['params'], 'path'), "$n: same fields as the fallback");
+                foreach ($t['buttons'] as $b) {
+                    $this->assertLessThanOrEqual(25, mb_strlen($b['text']), "$n: button text");
+                    $this->assertStringEndsWith('/i/{{1}}', $b['url'], $n);
+                    $this->assertSame('invoice.link', $b['path'], $n);
+                }
+            }
 
             $body = trim($t['body']);
             $this->assertDoesNotMatchRegularExpression('/^\{\{/', $body, "$n: must not start with a parameter");

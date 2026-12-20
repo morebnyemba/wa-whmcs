@@ -153,6 +153,18 @@ class FakeGateway implements WhatsAppGateway
         return $id;
     }
 
+    /** @var list<string> sample files uploaded for template headers */
+    public array $sampleHandles = [];
+
+    public function uploadSampleHandle(string $appId, string $localPath, string $mimeType): string
+    {
+        $this->nextCall();
+        $handle = '4::fake-handle-'.(count($this->sampleHandles) + 1);
+        $this->sampleHandles[] = basename($localPath);
+
+        return $handle;
+    }
+
     public function getMedia(string $mediaId): array
     {
         $this->nextCall();

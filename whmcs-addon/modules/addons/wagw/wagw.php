@@ -108,6 +108,12 @@ function wagw_config(): array
                 'Default' => (string) Config::DEFAULT_BATCH_SIZE,
                 'Description' => 'Events per request to the central app (1-50).',
             ],
+            'invoice_pdf_disabled' => [
+                'FriendlyName' => 'Do not send invoice PDFs',
+                'Type' => 'yesno',
+                'Default' => '',
+                'Description' => 'Tick to stop sending invoice PDFs to the dashboard. When unticked, the invoice PDF is attached to invoice notifications that use a PDF template.',
+            ],
         ],
     ];
 }

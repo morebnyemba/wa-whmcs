@@ -166,6 +166,81 @@ namespace Wagw\Tests {
             return Capsule::table(Outbox::LOG_TABLE)->orderBy('id')->pluck('message')->all();
         }
 
+        // ------------------------------------------------------------------ ADR-015 invoice PDFs
+
+        private function pdfDispatcher(callable $generator, array $overrides = []): Dispatcher
+        {
+            $config = $this->config($overrides);
+            $client = new Client($config->centralUrl(), $config->installationId(), $config->signingSecret(), $this->slowTransport(), fn (): int => $this->now->getTimestamp());
+
+            return new Dispatcher($config, $client, $this->clock(), new \WHMCS\Module\Addon\Wagw\Documents\InvoicePdf($generator));
+        }
+
+        private function seedInvoiceEvent(string $key, int $invoiceId, string $type = 'invoice.created'): void
+        {
+            Outbox::record($key, $type, ['event_key' => $key, 'event_type' => $type, 'schema_version' => 1,
+                'subject' => ['invoice' => ['id' => $invoiceId, 'number' => 'INV-'.$invoiceId]]], $this->now);
+        }
+
+        public function test_invoice_pdf_is_uploaded_before_its_event_and_only_once(): void
+        {
+            $this->backfillDone();
+            $this->seedInvoiceEvent('invoice.created:1', 1042);
+            Outbox::record('service.suspended:1', 'service.suspended', ['event_key' => 'service.suspended:1', 'event_type' => 'service.suspended'], $this->now);
+            $made = [];
+            $dispatcher = $this->pdfDispatcher(function (int $id) use (&$made): string {
+                $made[] = $id;
+
+                return "%PDF-1.4\n% invoice ".$id."\n%%EOF\n";
+            });
+
+            $this->queueJson(200, ['ok' => true, 'id' => 1, 'duplicate' => false]);
+            $this->queueJson(200, ['results' => [['event_key' => 'invoice.created:1', 'result' => 'accepted'], ['event_key' => 'service.suspended:1', 'result' => 'accepted']]]);
+            $this->queueHeartbeatOk();
+            $dispatcher->run();
+
+            $this->assertSame([1042], $made, 'only invoice events get a PDF');
+            $this->assertStringEndsWith(Client::PATH_DOCUMENTS, $this->requests[0]['url'], 'the PDF goes first');
+            $this->assertStringEndsWith(Client::PATH_EVENTS, $this->requests[1]['url']);
+            $doc = json_decode($this->requests[0]['body'], true);
+            $this->assertSame(['kind' => 'invoice_pdf', 'invoice_id' => 1042, 'invoice_number' => 'INV-1042'], array_diff_key($doc, ['content_base64' => 1]));
+            $this->assertStringStartsWith('%PDF-', base64_decode($doc['content_base64']));
+            $this->assertArrayHasKey('X-WAGW-Signature', self::headerMap($this->requests[0]['headers']));
+
+            // A retried batch does not upload the same event's PDF again.
+            $this->assertNotNull(Capsule::table(Dispatcher::STATE_TABLE)->where('name', Dispatcher::PDF_STATE_PREFIX.sha1('invoice.created:1'))->first());
+        }
+
+        public function test_no_pdf_when_disabled_or_unavailable_and_events_still_go(): void
+        {
+            $this->backfillDone();
+            $this->seedInvoiceEvent('invoice.created:1', 7);
+            $this->queueAccepted(1, 1);
+            $this->queueHeartbeatOk();
+            $this->pdfDispatcher(fn (int $id): string => "%PDF-1.4\n", ['invoice_pdf_disabled' => 'on'])->run();
+            $this->assertCount(1, $this->eventRequests());
+            $this->assertCount(2, $this->requests, 'events and heartbeat only');
+
+            // Generator returns something that is not a PDF: logged with the invoice id only, the event still goes.
+            $this->seedInvoiceEvent('invoice.created:2', 8);
+            $this->queueAccepted(2, 2);
+            $this->queueHeartbeatOk();
+            $this->pdfDispatcher(fn (int $id): string => '<html>error</html>')->run();
+            $this->assertContains('Invoice PDF could not be generated', $this->logMessages());
+            $this->assertSame('accepted', $this->row('invoice.created:2')->status);
+        }
+
+        public function test_pdf_upload_network_failure_leaves_it_for_the_next_run(): void
+        {
+            $this->backfillDone();
+            $this->seedInvoiceEvent('invoice.created:1', 9);
+            $this->queueNetworkError('timeout');
+            $this->queueNetworkError('timeout');
+            $this->pdfDispatcher(fn (int $id): string => "%PDF-1.4\n% x\n")->run();
+            $this->assertNull(Capsule::table(Dispatcher::STATE_TABLE)->where('name', Dispatcher::PDF_STATE_PREFIX.sha1('invoice.created:1'))->first());
+            $this->assertContains('Invoice PDF upload failed', $this->logMessages());
+        }
+
         // ------------------------------------------------------------------ batches and results
 
         public function test_pending_events_are_posted_in_signed_batches_of_50(): void

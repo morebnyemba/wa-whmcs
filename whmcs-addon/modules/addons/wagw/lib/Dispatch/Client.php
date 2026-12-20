@@ -42,6 +42,8 @@ final class Client
 
     public const PATH_EVENTS = '/api/v1/events';
 
+    public const PATH_DOCUMENTS = '/api/v1/documents';
+
     /** @var callable(string, string, list<string>, string, int, int): array{status:int, body:string, headers?:array<string,string>, error?:?string} */
     private $transport;
 
@@ -100,6 +102,17 @@ final class Client
     public function postEvents(array $events): Response
     {
         return $this->request('POST', self::PATH_EVENTS, ['events' => array_values($events)]);
+    }
+
+    /** ADR-015: one invoice PDF, base64 in a signed JSON body. */
+    public function postInvoicePdf(int $invoiceId, ?string $invoiceNumber, string $pdf): Response
+    {
+        return $this->request('POST', self::PATH_DOCUMENTS, [
+            'kind' => 'invoice_pdf',
+            'invoice_id' => $invoiceId,
+            'invoice_number' => $invoiceNumber,
+            'content_base64' => base64_encode($pdf),
+        ]);
     }
 
     /**

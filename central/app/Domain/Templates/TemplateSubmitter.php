@@ -25,6 +25,12 @@ class TemplateSubmitter
         private readonly TemplateSync $sync,
     ) {}
 
+    /** Sample invoice shown to Meta's reviewers for the PDF-header templates (made-up data). */
+    public static function samplePdf(): string
+    {
+        return resource_path('templates/sample-invoice.pdf');
+    }
+
     /** The WABA the templates go to: the configured one, else the first active number's. */
     public function wabaId(): ?string
     {
@@ -76,9 +82,20 @@ class TemplateSubmitter
             'failed' => [],
         ];
 
+        $handle = null;
         foreach ($missing as $entry) {
             try {
-                $this->gateway->createTemplate($waba, TemplateLibrary::toMetaPayload($entry));
+                if (TemplateLibrary::hasDocumentHeader($entry)) {
+                    // ADR-015: Meta reviews a PDF header against a sample file, uploaded once per submit.
+                    $appId = (string) config('wagw.meta.app_id');
+                    if ($appId === '') {
+                        $report['failed'][$entry['name']] = 'Needs the Meta app ID (Settings > WhatsApp) to upload the sample PDF.';
+
+                        continue;
+                    }
+                    $handle ??= $this->gateway->uploadSampleHandle($appId, self::samplePdf(), 'application/pdf');
+                }
+                $this->gateway->createTemplate($waba, TemplateLibrary::toMetaPayload($entry, $handle));
                 $report['submitted'][] = $entry['name'];
             } catch (GatewayException $e) {
                 $report['failed'][$entry['name']] = $e->error->title;

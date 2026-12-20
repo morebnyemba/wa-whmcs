@@ -131,6 +131,7 @@ class TemplateControllerTest extends TestCase
 
     public function test_submit_creates_each_missing_library_template_once_and_syncs_them_back(): void
     {
+        config(['wagw.meta.app_id' => '1234567890123', 'app.url' => 'https://wagw.example.test']);
         $admin = $this->admin();
         $library = TemplateLibrary::all();
 
@@ -145,10 +146,19 @@ class TemplateControllerTest extends TestCase
         $this->assertSame($library[0]['name'], $first['name']);
         $this->assertSame('UTILITY', $first['category']);
         $this->assertSame('positional', $first['parameter_format']);
+        // The first entry is an ADR-015 PDF template: document header with the sample handle, URL button.
         $types = array_column($first['components'], 'type');
-        $this->assertSame(['HEADER', 'BODY', 'FOOTER'], $types);
+        $this->assertSame(['HEADER', 'BODY', 'FOOTER', 'BUTTONS'], $types);
+        $this->assertSame('DOCUMENT', $first['components'][0]['format']);
+        $this->assertSame(['4::fake-handle-1'], $first['components'][0]['example']['header_handle']);
+        $this->assertSame(['sample-invoice.pdf'], $this->fake->sampleHandles, 'one sample upload per submit');
+        $button = $first['components'][3]['buttons'][0];
+        $this->assertSame(['type' => 'URL', 'text' => 'View invoice', 'url' => 'https://wagw.example.test/i/{{1}}',
+            'example' => ['https://wagw.example.test/i/AAEAAAQSSampleInvoiceLnk']], $button);
         $body = $first['components'][1];
         $this->assertCount(count($library[0]['params']), $body['example']['body_text'][0]);
+        $text = collect($this->fake->created)->firstWhere('name', 'invoice_created');
+        $this->assertSame(['HEADER', 'BODY', 'FOOTER'], array_column($text['components'], 'type'));
 
         // Pulled back by the sync with Meta's status.
         $this->assertSame('PENDING', MessageTemplate::query()->where('name', $library[0]['name'])->value('meta_status'));
@@ -162,6 +172,7 @@ class TemplateControllerTest extends TestCase
 
     public function test_submit_reports_templates_meta_refuses_and_keeps_going(): void
     {
+        config(['wagw.meta.app_id' => '1234567890123']);
         $library = TemplateLibrary::all();
         $this->fake->refuseTemplates[$library[0]['name']] = 'Invalid parameter';
 
@@ -192,12 +203,25 @@ class TemplateControllerTest extends TestCase
         $this->assertSame([], $this->fake->created);
     }
 
+    public function test_pdf_templates_need_the_meta_app_id_and_the_rest_still_go(): void
+    {
+        config(['wagw.meta.app_id' => null]);
+        $pdf = array_filter(TemplateLibrary::all(), fn ($e) => TemplateLibrary::hasDocumentHeader($e));
+
+        $this->actingAs($this->admin())->post('/settings/templates/submit-recommended')->assertSessionHasErrors('submit');
+        $this->assertCount(count(TemplateLibrary::all()) - count($pdf), $this->fake->created);
+        $this->assertSame([], $this->fake->sampleHandles);
+    }
+
     public function test_every_library_template_fits_meta_limits(): void
     {
         foreach (TemplateLibrary::all() as $entry) {
-            $payload = TemplateLibrary::toMetaPayload($entry);
+            $payload = TemplateLibrary::toMetaPayload($entry, '4::handle');
             $this->assertMatchesRegularExpression('/^[a-z0-9_]{1,512}$/', $payload['name']);
             foreach ($payload['components'] as $c) {
+                if (! isset($c['text'])) {
+                    continue; // document header, buttons
+                }
                 $max = $c['type'] === 'BODY' ? 1024 : 60;
                 $this->assertLessThanOrEqual($max, mb_strlen($c['text']), "{$payload['name']} {$c['type']} is too long");
             }

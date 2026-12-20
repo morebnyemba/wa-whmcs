@@ -30,6 +30,12 @@ interface WhatsAppGateway
     public function uploadMedia(string $phoneNumberId, string $localPath, string $mimeType): string;
 
     /**
+     * Resumable Upload API (ADR-015): uploads a sample file for a template's media header and returns its
+     * handle (the "h" value) for example.header_handle. POST /{app-id}/uploads, then POST /upload:{id}.
+     */
+    public function uploadSampleHandle(string $appId, string $localPath, string $mimeType): string;
+
+    /**
      * Media metadata for an inbound media id.
      *
      * @return array{url: string, mime_type: ?string, sha256: ?string, file_size: ?int, id: string}

@@ -109,7 +109,7 @@ class TemplateRenderer
             'formatted' => '$'.number_format(intdiv($minor, 100)).'.'.str_pad((string) ($minor % 100), 2, '0', STR_PAD_LEFT)];
         $sections = [
             'invoice' => ['id' => 1042, 'number' => 'INV-1042', 'total' => $money(2500), 'balance' => $money(2500),
-                'due_date' => '2026-12-31', 'reminder_type' => 'first'],
+                'due_date' => '2026-12-31', 'reminder_type' => 'first', 'link' => 'AAEAAAQSSampleInvoiceLnk'],
             'payment' => ['invoice_id' => 1042, 'reference' => 'TX-778899', 'amount' => $money(2500)],
             'service' => ['id' => 77, 'product_name' => 'Starter Hosting', 'domain' => 'example.com', 'next_due_date' => '2027-01-15'],
             'domain' => ['id' => 55, 'name' => 'example.com', 'expiry_date' => '2027-01-15'],
