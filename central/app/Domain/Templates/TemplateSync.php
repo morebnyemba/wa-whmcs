@@ -30,6 +30,8 @@ class TemplateSync
 
     private const CATEGORIES = ['UTILITY', 'MARKETING', 'AUTHENTICATION'];
 
+    private int $lastFellBack = 0;
+
     public function __construct(private readonly WhatsAppGateway $gateway) {}
 
     /**
@@ -297,18 +299,61 @@ class TemplateSync
         });
     }
 
+    /**
+     * A template stopped being APPROVED: every enabled rule on it is switched off, except that a rule on an
+     * ADR-015 PDF template moves back to its text fallback (when that is APPROVED on the same WABA) and stays
+     * on, so invoice notices keep going. Once the PDF template is approved again, RuleAutoLinker moves the
+     * rule back. Returns the number of rules switched off; lastFellBack() gives the number that fell back.
+     */
     private function disableRulesFor(MessageTemplate $template): int
     {
-        $rules = NotificationRule::query()->where('template_id', $template->id)->where('enabled', true)->get();
-        foreach ($rules as $rule) {
-            $rule->forceFill(['enabled' => false, 'updated_at' => now()])->save();
-            Audit::record('rule_auto_disabled', $rule, ['template_id' => $template->id, 'template_status' => $template->meta_status]);
-        }
-        if ($rules->isNotEmpty()) {
-            Log::warning('wagw.template_not_approved', ['template_id' => $template->id, 'status' => $template->meta_status, 'rules_disabled' => $rules->count()]);
+        $this->lastFellBack = 0;
+        $fallback = self::approvedFallbackFor($template);
+        $fallbackMap = $fallback !== null ? TemplateLibrary::suggestedMap($fallback) : [];
+        if ($fallback !== null && $fallbackMap === [] && self::parametersOf($fallback) !== []) {
+            $fallback = null; // the text template was edited in Meta: its fields cannot be mapped automatically
         }
 
-        return $rules->count();
+        $rules = NotificationRule::query()->where('template_id', $template->id)->where('enabled', true)->get();
+        $disabled = 0;
+        foreach ($rules as $rule) {
+            if ($fallback !== null) {
+                $rule->forceFill(['template_id' => $fallback->id, 'param_map' => $fallbackMap, 'updated_at' => now()])->save();
+                Audit::record('rule_fell_back', $rule, ['template_id' => $template->id, 'template_status' => $template->meta_status,
+                    'fallback_template_id' => $fallback->id]);
+                $this->lastFellBack++;
+
+                continue;
+            }
+            $rule->forceFill(['enabled' => false, 'updated_at' => now()])->save();
+            Audit::record('rule_auto_disabled', $rule, ['template_id' => $template->id, 'template_status' => $template->meta_status]);
+            $disabled++;
+        }
+        if ($rules->isNotEmpty()) {
+            Log::warning('wagw.template_not_approved', ['template_id' => $template->id, 'status' => $template->meta_status,
+                'rules_disabled' => $disabled, 'rules_fell_back' => $this->lastFellBack]);
+        }
+
+        return $disabled;
+    }
+
+    /** Rules moved to their text fallback by the last status change (instead of being switched off). */
+    public function lastFellBack(): int
+    {
+        return $this->lastFellBack;
+    }
+
+    /** The APPROVED text fallback (same WABA and language) of an ADR-015 PDF library template, or null. */
+    private static function approvedFallbackFor(MessageTemplate $template): ?MessageTemplate
+    {
+        $entry = TemplateLibrary::find((string) $template->name, (string) $template->language);
+        $fallback = $entry !== null ? TemplateLibrary::fallbackOf($entry) : null;
+        if ($fallback === null) {
+            return null;
+        }
+
+        return MessageTemplate::query()->where('waba_id', $template->waba_id)->where('name', $fallback['name'])
+            ->where('language', $fallback['language'])->where('meta_status', 'APPROVED')->first();
     }
 
     /** @return list<string> */

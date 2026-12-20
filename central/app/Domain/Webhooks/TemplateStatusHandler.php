@@ -58,7 +58,8 @@ class TemplateStatusHandler
             $template->refresh();
             $stats['updated']++;
             if ($was === 'APPROVED' && $status !== 'APPROVED') {
-                $stats['rules_disabled'] = $enabledRules;
+                // Rules on a PDF template fall back to its text template and stay on (ADR-015).
+                $stats['rules_disabled'] = $enabledRules - $this->sync->lastFellBack();
             }
             if ($status !== 'APPROVED' && $was !== $status) {
                 $this->alert($template, $status, self::str($value['reason'] ?? null), $stats['rules_disabled']);

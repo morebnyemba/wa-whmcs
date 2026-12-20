@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Domain\Audit\AuditLog;
 use App\Domain\Conversations\Message;
 use App\Domain\Documents\InvoiceDocument;
 use App\Domain\Documents\InvoiceDocuments;
@@ -17,6 +18,7 @@ use App\Domain\Notifications\RuleAutoLinker;
 use App\Domain\Outbound\OutboundSender;
 use App\Domain\Templates\MessageTemplate;
 use App\Domain\Templates\TemplateLibrary;
+use App\Domain\Templates\TemplateSync;
 use App\Domain\WhatsApp\FakeGateway;
 use App\Domain\WhatsApp\WhatsAppGateway;
 use App\Domain\WhatsApp\WhatsappNumber;
@@ -191,6 +193,38 @@ class InvoicePdfTest extends TestCase
         app(InstallationRegistry::class)->delete($this->inst);
         $this->assertSame(0, InvoiceDocument::query()->count());
         $this->assertFileDoesNotExist($newPath);
+    }
+
+    public function test_a_paused_pdf_template_moves_its_rules_back_to_text_and_they_stay_on(): void
+    {
+        [$pdfTpl, $textTpl] = $this->templates();
+        $rule = $this->rule('invoice.created', $pdfTpl);
+
+        app(TemplateSync::class)->applyStatus((string) $pdfTpl->meta_template_id, 'PAUSED');
+
+        $rule->refresh();
+        $this->assertTrue($rule->enabled, 'the rule keeps sending');
+        $this->assertSame($textTpl->id, (int) $rule->template_id);
+        $this->assertSame(['client.first_name', 'invoice.number', 'invoice.total', 'invoice.due_date'], array_values($rule->param_map));
+        $this->assertTrue(AuditLog::query()->where('action', 'rule_fell_back')->exists());
+
+        // Approved again: the rule moves back to the PDF version by itself.
+        app(TemplateSync::class)->applyStatus((string) $pdfTpl->meta_template_id, 'APPROVED');
+        $this->assertSame($pdfTpl->id, (int) $rule->refresh()->template_id);
+        $this->assertTrue($rule->enabled);
+    }
+
+    public function test_without_an_approved_text_version_the_rule_is_switched_off_as_before(): void
+    {
+        [$pdfTpl, $textTpl] = $this->templates();
+        $textTpl->forceFill(['meta_status' => 'REJECTED'])->save();
+        $rule = $this->rule('invoice.created', $pdfTpl);
+
+        app(TemplateSync::class)->applyStatus((string) $pdfTpl->meta_template_id, 'DISABLED');
+
+        $rule->refresh();
+        $this->assertFalse($rule->enabled);
+        $this->assertSame($pdfTpl->id, (int) $rule->template_id);
     }
 
     // ---- helpers -------------------------------------------------------------------------------------
