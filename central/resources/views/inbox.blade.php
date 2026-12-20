@@ -2,7 +2,7 @@
      No inline script or style (CSP): behaviour lives in /assets/app.js (live updates, full-screen mode). --}}
 @extends('layouts.app', ['active' => 'inbox', 'unreadTotal' => $unreadTotal])
 @section('title', 'Inbox')
-@push('head')<script src="{{ asset('assets/app.js') }}" defer></script>@endpush
+@push('head')<script src="{{ \App\Support\Asset::url('assets/app.js') }}" defer></script>@endpush
 @section('body')
       data-page="inbox"
       data-poll-url="{{ route('dashboard.poll') }}"

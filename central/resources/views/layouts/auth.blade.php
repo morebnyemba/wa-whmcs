@@ -8,9 +8,9 @@
     <meta name="author" content="Slyker Tech Web Services, https://slykertech.net">
     <meta name="theme-color" content="#2563eb">
     <title>@yield('title') · {{ config('app.name') }}</title>
-    <link rel="stylesheet" href="{{ asset('assets/app.css') }}">
-    <link rel="stylesheet" href="{{ asset('assets/auth.css') }}">
-    <script src="{{ asset('assets/auth.js') }}" defer></script>
+    <link rel="stylesheet" href="{{ \App\Support\Asset::url('assets/app.css') }}">
+    <link rel="stylesheet" href="{{ \App\Support\Asset::url('assets/auth.css') }}">
+    <script src="{{ \App\Support\Asset::url('assets/auth.js') }}" defer></script>
 </head>
 <body class="auth">
 @include('partials.icons')

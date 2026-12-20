@@ -3,8 +3,8 @@
 @extends('layouts.app', ['active' => 'inbox', 'unreadTotal' => $unreadTotal])
 @section('title', $inbox::displayName($conversation))
 @push('head')
-    <script src="{{ asset('assets/app.js') }}" defer></script>
-    <script src="{{ asset('assets/customer-panel.js') }}" defer></script>
+    <script src="{{ \App\Support\Asset::url('assets/app.js') }}" defer></script>
+    <script src="{{ \App\Support\Asset::url('assets/customer-panel.js') }}" defer></script>
 @endpush
 @section('body')
       data-page="conversation"

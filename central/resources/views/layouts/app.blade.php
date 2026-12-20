@@ -42,8 +42,8 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="theme-color" content="#2563eb">
     <title>@yield('title') · {{ config('app.name') }}</title>
-    <link rel="stylesheet" href="{{ asset('assets/app.css') }}">
-    @unless ($noScript ?? false)<script src="{{ asset('assets/ui.js') }}" defer></script>@endunless
+    <link rel="stylesheet" href="{{ \App\Support\Asset::url('assets/app.css') }}">
+    @unless ($noScript ?? false)<script src="{{ \App\Support\Asset::url('assets/ui.js') }}" defer></script>@endunless
     @stack('head')
 </head>
 <body class="app{{ $collapsed ? ' is-collapsed' : '' }}" @yield('body')>
