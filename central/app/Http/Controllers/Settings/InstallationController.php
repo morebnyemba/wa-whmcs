@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Settings;
 
 use App\Domain\Integrations\Installation;
 use App\Domain\Integrations\InstallationRegistry;
+use App\Domain\Integrations\WhmcsApiClient;
+use App\Domain\Integrations\WhmcsApiException;
 use App\Domain\WhatsApp\WhatsappNumber;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
@@ -63,6 +65,44 @@ class InstallationController extends Controller
             'signing_secret' => $secret,
             'sso_secret' => null,
         ]);
+    }
+
+    /**
+     * Deletes an installation (0.2.7). The admin must type its exact name. History stays (see
+     * InstallationRegistry::delete).
+     */
+    public function destroy(Request $request, Installation $installation, InstallationRegistry $registry): RedirectResponse
+    {
+        $data = $request->validate(['confirm_name' => ['required', 'string', 'max:100']]);
+        if (trim($data['confirm_name']) !== $installation->name) {
+            return redirect()->route('settings.installations')
+                ->withErrors(['confirm_name' => "Type the installation's name exactly ({$installation->name}) to delete it."]);
+        }
+
+        $name = $installation->name;
+        $counts = $registry->delete($installation, $request->user());
+
+        return redirect()->route('settings.installations')->with('status', sprintf(
+            'Deleted %s. %d conversation%s kept and moved to Unassigned; %d unsent notification%s cancelled; %d client%s removed from the directory.',
+            $name,
+            $counts['conversations'], $counts['conversations'] === 1 ? '' : 's',
+            $counts['cancelled'], $counts['cancelled'] === 1 ? '' : 's',
+            $counts['clients'], $counts['clients'] === 1 ? '' : 's',
+        ));
+    }
+
+    /** POST .../test-api: one GetClients call, to check the WHMCS API credentials and access (0.2.7). */
+    public function testApi(Installation $installation, WhmcsApiClient $whmcs): RedirectResponse
+    {
+        try {
+            $whmcs->call($installation, 'GetClients', ['limitstart' => 0, 'limitnum' => 1]);
+        } catch (WhmcsApiException $e) {
+            return redirect()->route('settings.installations')
+                ->withErrors(['whmcs_api' => $installation->name.': '.WhmcsApiClient::explain($e->reason)]);
+        }
+
+        return redirect()->route('settings.installations')
+            ->with('status', $installation->name.': the WHMCS API works. Contacts can be synced on demand.');
     }
 
     /**

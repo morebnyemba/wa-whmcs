@@ -294,26 +294,166 @@
         span.appendChild(el('span', 'sr-only', msg.label));
     }
 
+    // ---- attachments (0.2.7): same markup as partials/msg-media.blade.php ---------------------------
+
+    var SVG_NS = 'http://www.w3.org/2000/svg';
+
+    function icon(name, label) {
+        var svg = document.createElementNS(SVG_NS, 'svg');
+        svg.setAttribute('class', 'icon');
+        if (label) {
+            svg.setAttribute('role', 'img');
+            svg.setAttribute('aria-label', label);
+        } else {
+            svg.setAttribute('aria-hidden', 'true');
+            svg.setAttribute('focusable', 'false');
+        }
+        var use = document.createElementNS(SVG_NS, 'use');
+        use.setAttribute('href', '#i-' + name);
+        svg.appendChild(use);
+        return svg;
+    }
+
+    function safeUrl(url) {
+        return typeof url === 'string' && url.charAt(0) === '/' && url.charAt(1) !== '/' ? url
+            : (typeof url === 'string' && url.indexOf(window.location.origin + '/') === 0 ? url : null);
+    }
+
+    function cap(text) {
+        return text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
+    }
+
+    function buildMedia(media) {
+        var box = el('div', 'msg-media media-' + media.kind);
+        box.setAttribute('data-media-id', String(media.id));
+        box.setAttribute('data-media-status', media.status || '');
+        var url = safeUrl(media.url);
+        var dl = safeUrl(media.download_url);
+        if (url) {
+            if (media.kind === 'image') {
+                var a = el('a', 'media-image');
+                a.href = url;
+                a.target = '_blank';
+                a.rel = 'noopener';
+                a.title = 'Open full size';
+                var img = el('img');
+                img.src = url;
+                img.alt = cap(media.label);
+                img.loading = 'lazy';
+                img.decoding = 'async';
+                a.appendChild(img);
+                box.appendChild(a);
+            } else if (media.kind === 'audio' || media.kind === 'video') {
+                var player = el(media.kind);
+                player.controls = true;
+                player.preload = 'metadata';
+                player.src = url;
+                player.setAttribute('aria-label', media.kind === 'audio' ? cap(media.label) : 'Video');
+                box.appendChild(player);
+            } else {
+                var doc = el('a', 'media-doc');
+                doc.href = dl || url;
+                doc.setAttribute('download', '');
+                var di = el('span', 'media-doc-icon');
+                di.setAttribute('aria-hidden', 'true');
+                di.appendChild(icon('file-text'));
+                doc.appendChild(di);
+                var dt = el('span', 'media-doc-text');
+                dt.appendChild(el('span', 'media-doc-name', media.filename));
+                dt.appendChild(el('span', 'media-doc-meta', media.type_label + (media.size ? ' \u00b7 ' + media.size : '')));
+                doc.appendChild(dt);
+                doc.appendChild(icon('download', 'Download'));
+                box.appendChild(doc);
+            }
+            if (media.kind !== 'document' && dl) {
+                var save = el('a', 'media-save');
+                save.href = dl;
+                save.setAttribute('download', '');
+                save.appendChild(icon('download'));
+                save.appendChild(document.createTextNode(' Download' + (media.size ? ' (' + media.size + ')' : '')));
+                box.appendChild(save);
+            } else if (media.kind === 'document' && media.mime_type === 'application/pdf') {
+                var open = el('a', 'media-save');
+                open.href = url;
+                open.target = '_blank';
+                open.rel = 'noopener';
+                open.appendChild(icon('eye-view'));
+                open.appendChild(document.createTextNode(' Open PDF'));
+                box.appendChild(open);
+            }
+            return box;
+        }
+        var retry = safeUrl(media.retry_url);
+        var pend = el('div', 'media-pending is-' + media.status);
+        pend.appendChild(icon(media.status === 'pending' && !retry ? 'clock' : 'alert-triangle'));
+        pend.appendChild(el('span', null, media.note || ''));
+        if (retry) {
+            var form = el('form', 'inline');
+            form.method = 'POST';
+            form.action = retry;
+            form.setAttribute('data-media-retry', '');
+            var token = el('input');
+            token.type = 'hidden';
+            token.name = '_token';
+            token.value = csrf;
+            form.appendChild(token);
+            var btn = el('button', 'secondary btn-sm');
+            btn.type = 'submit';
+            btn.appendChild(icon('refresh'));
+            btn.appendChild(document.createTextNode(' Try again'));
+            form.appendChild(btn);
+            pend.appendChild(form);
+        }
+        box.appendChild(pend);
+        return box;
+    }
+
+    /** Swaps an attachment box when its status changed (never while the same file is already showing). */
+    function updateMedia(li, media) {
+        var old = li.querySelector('.msg-media[data-media-id="' + media.id + '"]');
+        if (!old) {
+            li.insertBefore(buildMedia(media), li.querySelector('.msg-meta'));
+            return;
+        }
+        if (old.getAttribute('data-media-status') === media.status && !(media.retry_url && !old.querySelector('form'))) {
+            return;
+        }
+        old.parentNode.replaceChild(buildMedia(media), old);
+    }
+
+    document.addEventListener('submit', function (e) {
+        var form = e.target;
+        if (!form || !form.hasAttribute || !form.hasAttribute('data-media-retry')) {
+            return;
+        }
+        e.preventDefault();
+        var button = form.querySelector('button');
+        if (button) { button.disabled = true; button.lastChild.textContent = ' Downloading\u2026'; }
+        request(form.action, { method: 'POST' }).then(function (res) {
+            return res.json().catch(function () { return {}; });
+        }).then(function (data) {
+            var box = form.closest('.msg-media');
+            if (data && data.media && box && box.parentNode) {
+                box.parentNode.replaceChild(buildMedia(data.media), box);
+            } else if (button) {
+                button.disabled = false;
+                button.lastChild.textContent = ' Try again';
+            }
+        }).catch(function () {
+            if (button) { button.disabled = false; button.lastChild.textContent = ' Try again'; }
+        });
+    });
+
     function buildMessage(msg) {
         var li = el('li', 'msg msg-' + msg.direction);
         li.setAttribute('data-id', String(msg.id));
         if (msg.body) {
             li.appendChild(richText(el('div', 'msg-body'), msg.body));
-        } else if (msg.type !== 'text') {
+        } else if (msg.type !== 'text' && !(msg.media || []).length) {
             li.appendChild(el('div', 'msg-body muted', '[' + msg.type + ']'));
         }
         (msg.media || []).forEach(function (media) {
-            var box = el('div', 'msg-media');
-            if (media.url) {
-                var a = el('a', null, media.mime_type || 'Attachment');
-                a.href = media.url;
-                a.target = '_blank';
-                a.rel = 'noopener';
-                box.appendChild(a);
-            } else {
-                box.appendChild(el('span', 'muted', 'Attachment ' + media.status));
-            }
-            li.appendChild(box);
+            li.appendChild(buildMedia(media));
         });
         var meta = el('div', 'msg-meta');
         if (msg.kind === 'notification') {
@@ -357,6 +497,12 @@
                 empty.remove();
             }
         }
+        (data.media || []).forEach(function (row) {
+            var li = thread.querySelector('li.msg[data-id="' + row.id + '"]');
+            if (li) {
+                (row.media || []).forEach(function (media) { updateMedia(li, media); });
+            }
+        });
         (data.statuses || []).forEach(function (st) {
             var span = thread.querySelector('li.msg[data-id="' + st.id + '"] .tick');
             if (span) {

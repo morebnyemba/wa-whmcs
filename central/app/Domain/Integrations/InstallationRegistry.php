@@ -4,13 +4,16 @@ namespace App\Domain\Integrations;
 
 use App\Domain\Admin\Admin;
 use App\Domain\Audit\Audit;
+use App\Domain\Contacts\ContactMatcher;
+use App\Domain\Conversations\Message;
+use App\Domain\Conversations\MessageStatusMachine;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
  * The one service for WHMCS installations (§5.4 central.integrations): lookup by public id, secrets,
- * secret rotation with a 24 h overlap (ADR-005), API nonces and heartbeats.
+ * secret rotation with a 24 h overlap (ADR-005), API nonces and heartbeats, and deletion (0.2.7).
  */
 class InstallationRegistry
 {
@@ -84,6 +87,75 @@ class InstallationRegistry
         }
 
         return $installation;
+    }
+
+    /**
+     * Deletes an installation for good (0.2.7, ADR-005 addendum): for a WHMCS site that is gone or was added
+     * by mistake. One transaction, no network call. WhatsApp history is kept, never deleted:
+     * - conversations that belonged to it become unassigned (installation and client link cleared, unmatched);
+     * - its messages stay in those threads with installation, rule and event references cleared; notifications
+     *   still waiting to be sent are marked failed through MessageStatusMachine, so nothing is sent for it;
+     * - its WhatsApp numbers become shared numbers;
+     * - its rules, client directory, received events, nonces and admin access grants are deleted;
+     * - an audit entry records who deleted what (audit rows are kept).
+     * The WHMCS addon on that site gets "unknown installation" from then on.
+     *
+     * @return array<string, int> counts of what changed, for the confirmation message
+     */
+    public function delete(Installation $installation, ?Admin $actor = null): array
+    {
+        $id = (int) $installation->id;
+        $name = (string) $installation->name;
+        $publicId = (string) $installation->public_id;
+
+        $counts = DB::transaction(function () use ($id) {
+            DB::table('installations')->where('id', $id)->lockForUpdate()->first();
+            $now = Carbon::now()->format('Y-m-d H:i:s');
+            $clientIds = DB::table('whmcs_clients')->where('installation_id', $id)->pluck('id')->all();
+            $ruleIds = DB::table('notification_rules')->where('installation_id', $id)->pluck('id')->all();
+
+            // Notifications not sent yet: fail them, so the runner never sends for a deleted installation.
+            $pending = Message::query()->where('installation_id', $id)->where('direction', 'out')
+                ->whereIn('status', ['queued', 'deferred'])->get();
+            $cancelled = 0;
+            foreach ($pending as $message) {
+                if (MessageStatusMachine::transition($message, 'failed', [
+                    'next_attempt_at' => null, 'error_code' => null, 'error_title' => 'Installation deleted',
+                ])) {
+                    $cancelled++;
+                }
+            }
+
+            $messages = DB::table('messages')->where('installation_id', $id)
+                ->update(['installation_id' => null, 'rule_id' => null, 'whmcs_event_id' => null, 'updated_at' => $now]);
+            if ($ruleIds !== []) {
+                DB::table('messages')->whereIn('rule_id', $ruleIds)->update(['rule_id' => null]);
+            }
+            DB::table('messages')->whereIn('whmcs_event_id', DB::table('whmcs_events')->select('id')->where('installation_id', $id))
+                ->update(['whmcs_event_id' => null]);
+
+            $unassign = ['installation_id' => null, 'whmcs_client_ref_id' => null,
+                'match_status' => ContactMatcher::STATUS_UNMATCHED, 'updated_at' => $now];
+            $conversations = DB::table('conversations')->where('installation_id', $id)->update($unassign);
+            if ($clientIds !== []) {
+                $conversations += DB::table('conversations')->whereIn('whmcs_client_ref_id', $clientIds)->update($unassign);
+            }
+
+            $numbers = DB::table('whatsapp_numbers')->where('installation_id', $id)->update(['installation_id' => null]);
+            $clients = DB::table('whmcs_clients')->where('installation_id', $id)->delete();
+            $events = DB::table('whmcs_events')->where('installation_id', $id)->delete();
+            $rules = DB::table('notification_rules')->where('installation_id', $id)->delete();
+            DB::table('used_nonces')->where('installation_id', $id)->delete();
+            DB::table('admin_installation_access')->where('installation_id', $id)->delete();
+            DB::table('admin_whmcs_identities')->where('installation_id', $id)->delete();
+            DB::table('installations')->where('id', $id)->delete();
+
+            return compact('conversations', 'messages', 'cancelled', 'numbers', 'clients', 'events', 'rules');
+        });
+
+        Audit::record('installation_deleted', null, ['installation_id' => $id, 'name' => $name, 'public_id' => $publicId] + $counts, null, $actor);
+
+        return $counts;
     }
 
     /**

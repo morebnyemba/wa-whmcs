@@ -338,14 +338,16 @@ class OutboundSender
         }
 
         if (in_array($message->type, ['image', 'document', 'audio', 'video', 'sticker'], true)) {
-            $mediaId = Media::query()->where('message_id', $message->getKey())->value('meta_media_id');
+            $row = Media::query()->where('message_id', $message->getKey())->first(['meta_media_id', 'filename']);
+            $mediaId = $row?->meta_media_id;
+            $filename = $message->type === 'document' && is_string($row?->filename) && $row->filename !== '' ? $row->filename : null;
             if (! is_string($mediaId) || $mediaId === '') {
                 throw new InvalidArgumentException('The media has not been uploaded');
             }
             $caption = in_array($message->type, ['image', 'document', 'video'], true) && $message->body !== null && $message->body !== ''
                 ? (string) $message->body : null;
 
-            return fn () => $this->gateway->sendMedia($phoneNumberId, $to, $message->type, $mediaId, $uuid, $caption);
+            return fn () => $this->gateway->sendMedia($phoneNumberId, $to, $message->type, $mediaId, $uuid, $caption, $filename);
         }
 
         throw new InvalidArgumentException("Messages of type '{$message->type}' cannot be sent");

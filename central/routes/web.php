@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\SsoController;
+use App\Http\Controllers\Dashboard\ContactController;
 use App\Http\Controllers\Dashboard\ContactLinkController;
 use App\Http\Controllers\Dashboard\ConversationController;
 use App\Http\Controllers\Dashboard\CustomerPanelController;
@@ -61,6 +62,10 @@ Route::middleware(['auth', 'can:manage-settings'])->group(function () {
         ->whereNumber('installation')->name('settings.installations.update');
     Route::post('/settings/installations/{installation}/rotate-secret', [InstallationController::class, 'rotateSecret'])
         ->whereNumber('installation')->name('settings.installations.rotate');
+    Route::post('/settings/installations/{installation}/delete', [InstallationController::class, 'destroy'])
+        ->whereNumber('installation')->middleware('throttle:10,1,settings.installations.delete')->name('settings.installations.delete');
+    Route::post('/settings/installations/{installation}/test-api', [InstallationController::class, 'testApi'])
+        ->whereNumber('installation')->middleware('throttle:10,1,settings.installations.test-api')->name('settings.installations.test-api');
 });
 
 // ADR-013: Meta credentials (encrypted, write-only), connection test, verify token, phone numbers (super_admin).
@@ -128,6 +133,16 @@ Route::middleware('auth')->group(function () {
     Route::post('/conversations/{conversation}/state', [ConversationController::class, 'state'])
         ->whereNumber('conversation')->middleware('throttle:120,1,conversations.state')->name('conversations.state');
     Route::get('/media/{media}', MediaController::class)->whereNumber('media')->name('media.show');
+    Route::post('/media/{media}/retry', [MediaController::class, 'retry'])
+        ->whereNumber('media')->middleware('throttle:20,1,media.retry')->name('media.retry');
+});
+
+// 0.2.7: contacts list, client profile and on-demand sync from WHMCS.
+Route::middleware('auth')->group(function () {
+    Route::get('/contacts', [ContactController::class, 'index'])->name('contacts');
+    Route::get('/contacts/{client}', [ContactController::class, 'show'])->whereNumber('client')->name('contacts.show');
+    Route::post('/contacts/{client}/sync', [ContactController::class, 'sync'])
+        ->whereNumber('client')->middleware('throttle:20,1,contacts.sync')->name('contacts.sync');
 });
 
 // T-18: admin replies (free text inside the window, approved templates, media behind wagw.replies.media_enabled).

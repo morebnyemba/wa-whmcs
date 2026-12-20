@@ -311,11 +311,18 @@ class Inbox
                 ->where('id', '<=', (int) $afterMessageId)
                 ->where('updated_at', '>=', $sinceAt->format('Y-m-d H:i:s'))
                 ->orderByDesc('id')->limit(self::POLL_MESSAGES)->get();
+            // 0.2.7: messages already on screen whose attachment changed (downloaded, failed, retried), so the
+            // thread swaps "Downloading…" for the image, player or document card without a reload.
+            $mediaChanged = ConversationPolicy::scopeVisibleMessages(Message::query()->with('media')->where('conversation_id', $conversation->id), $admin)
+                ->where('id', '<=', (int) $afterMessageId)
+                ->whereHas('media', fn (Builder $q) => $q->where('updated_at', '>=', $sinceAt->format('Y-m-d H:i:s')))
+                ->orderByDesc('id')->limit(self::POLL_MESSAGES)->get();
             $conversation->refresh();
 
             $payload['more'] = $payload['more'] || $new->count() > self::POLL_MESSAGES;
             $payload['conversation'] = $this->conversationRow($conversation, $admin) + ['window' => CustomerServiceWindow::state($conversation)];
             $payload['messages'] = $new->take(self::POLL_MESSAGES)->map(fn (Message $m) => $this->messageRow($m))->values()->all();
+            $payload['media'] = $mediaChanged->map(fn (Message $m) => ['id' => (int) $m->id, 'media' => $this->messageRow($m)['media']])->values()->all();
             $payload['statuses'] = $statuses->map(fn (Message $m) => ['id' => (int) $m->id] + self::tick($m->status))->values()->all();
         }
 
@@ -476,12 +483,7 @@ class Inbox
             'body' => $m->body,
             'created_at' => $m->created_at?->toIso8601String(),
             'error_title' => $m->status === 'failed' ? $m->error_title : null,
-            'media' => $m->media->map(fn (Media $media) => [
-                'id' => (int) $media->id,
-                'mime_type' => $media->mime_type,
-                'status' => $media->status,
-                'url' => $media->status === 'stored' ? route('media.show', $media->id) : null,
-            ])->values()->all(),
+            'media' => $m->media->map(fn (Media $media) => MediaPresenter::row($media, $m->type, $m->direction))->values()->all(),
         ] + self::tick($m->status);
     }
 

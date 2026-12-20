@@ -2,7 +2,7 @@
     Shell for every signed-in screen: a sidebar from 1024 px (full or collapsed to an icon rail, remembered in
     the wagw_sidebar cookie via POST /ui/sidebar), a top bar plus bottom tab bar below that.
     Sections: title, body (extra <body> attributes, e.g. data-page), content. Stacks: head (extra CSS/JS).
-    Variables: $active (dashboard|inbox|notifications|monitoring|settings), $section (settings page), $unreadTotal (optional).
+    Variables: $active (dashboard|inbox|contacts|notifications|monitoring|settings), $section (settings page), $unreadTotal (optional).
     No inline script or style (CSP). Every page loads /assets/ui.js (loading bar and busy buttons) unless it
     passes noScript => true: pages that show one-time secrets (installations, WhatsApp settings) load no script. The unread badges carry
     data-unread-total so app.js updates them live; the sidebar one keeps id="unread-total".
@@ -19,6 +19,7 @@
     $mainNav = [
         'dashboard' => [route('dashboard'), 'Dashboard', 'dashboard'],
         'inbox' => [route('inbox'), 'Inbox', 'inbox'],
+        'contacts' => [route('contacts'), 'Contacts', 'contact'],
         'notifications' => [route('notifications'), 'Notifications', 'bell'],
         'monitoring' => [route('monitoring'), 'Monitoring', 'activity'],
     ];

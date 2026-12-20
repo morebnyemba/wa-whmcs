@@ -162,6 +162,7 @@ class ReplyService
         ], now()->addMinutes(self::UPLOAD_HOLD_MINUTES));
 
         $ext = $type === 'image' ? ($mime === 'image/png' ? 'png' : 'jpg') : 'pdf';
+        $filename = $type === 'document' ? MediaPresenter::cleanFilename($file->getClientOriginalName()) : null;
         $relative = 'out/'.now()->format('Y/m').'/'.$message->id.'-'.Str::lower((string) Str::ulid()).'.'.$ext;
         $path = ConversationService::mediaRoot().'/'.$relative;
         $dir = dirname($path);
@@ -181,6 +182,7 @@ class ReplyService
             'message_id' => $message->id,
             'meta_media_id' => '',
             'mime_type' => $mime,
+            'filename' => $filename,
             'file_size' => $size,
             'sha256' => (string) hash_file('sha256', $path),
             'storage_path' => $relative,

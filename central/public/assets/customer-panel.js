@@ -27,6 +27,17 @@
         return node;
     }
 
+    /** True for a path on this site (relative, or absolute with this origin); never another host. */
+    function sameOrigin(u) {
+        if (typeof u !== 'string' || u === '') {
+            return false;
+        }
+        if (u.charAt(0) === '/' && u.charAt(1) !== '/') {
+            return true;
+        }
+        return u.indexOf(window.location.origin + '/') === 0;
+    }
+
     function muted(text) {
         return el('span', 'muted', ' ' + text);
     }
@@ -73,14 +84,29 @@
         dl.appendChild(statusDd);
         art.appendChild(dl);
 
+        var actions = el('div', 'cp-actions');
+        if (sameOrigin(c.sync_url)) {
+            var sync = el('button', 'secondary btn-sm', 'Sync now');
+            sync.type = 'button';
+            sync.title = 'Read the latest details from WHMCS';
+            sync.addEventListener('click', function () { syncClient(c.sync_url, sync); });
+            actions.appendChild(sync);
+        }
+        if (sameOrigin(c.contact_url)) {
+            var full = el('a', 'btn btn-ghost btn-sm', 'Full profile');
+            full.href = c.contact_url;
+            actions.appendChild(full);
+        }
         if (c.profile_url && /^https?:\/\//i.test(c.profile_url)) {
-            var p = el('p');
-            var a = el('a', 'cp-profile', 'Open profile in WHMCS');
+            var a = el('a', 'btn btn-ghost btn-sm cp-profile', 'Open in WHMCS');
             a.href = c.profile_url;
             a.target = '_blank';
             a.rel = 'noopener noreferrer';
-            p.appendChild(a);
-            art.appendChild(p);
+            actions.appendChild(a);
+        }
+        art.appendChild(actions);
+        if (c.synced_at) {
+            art.appendChild(el('p', 'muted small', 'Details synced ' + new Date(c.synced_at).toLocaleString() + '.'));
         }
 
         var w = c.whmcs;
@@ -115,8 +141,36 @@
         return art;
     }
 
+    var syncNote = null;
+
+    function syncClient(syncUrl, button) {
+        button.disabled = true;
+        button.textContent = 'Syncing\u2026';
+        var meta = document.querySelector('meta[name="csrf-token"]');
+        fetch(syncUrl, {
+            method: 'POST',
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': meta ? meta.getAttribute('content') : '' },
+            credentials: 'same-origin'
+        }).then(function (res) {
+            return res.json().catch(function () { return { ok: false, message: 'Sync failed (HTTP ' + res.status + ').' }; });
+        }).then(function (data) {
+            syncNote = { ok: !!data.ok, text: data.message || (data.ok ? 'Synced.' : 'Sync failed.') };
+        }).catch(function () {
+            syncNote = { ok: false, text: 'Sync failed: the dashboard could not be reached.' };
+        }).then(function () {
+            loading = false;
+            load(false);
+        });
+    }
+
     function render(data) {
         content.textContent = '';
+        if (syncNote) {
+            var sn = el('p', 'cp-sync-status' + (syncNote.ok ? '' : ' is-bad'), syncNote.text);
+            sn.setAttribute('role', 'status');
+            content.appendChild(sn);
+            syncNote = null;
+        }
         if (data.notice) {
             var n = el('p', 'callout', data.notice);
             n.setAttribute('role', 'status');

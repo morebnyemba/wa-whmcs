@@ -83,26 +83,44 @@ class WhmcsApiClient
             'responsetype' => 'json',
         ]);
 
-        try {
-            $response = Http::asForm()->acceptJson()
-                ->connectTimeout((int) config('wagw.whmcs.connect_timeout', self::CONNECT_TIMEOUT))
-                ->timeout((int) config('wagw.whmcs.timeout', self::TIMEOUT))
-                ->post($url, $form);
-        } catch (ConnectionException) {
-            throw $this->fail($installation, $action, 'unreachable');
-        } catch (Throwable) {
-            throw $this->fail($installation, $action, 'request_failed');
+        // One quick retry for a dropped connection or a 502/503/504 from a proxy (0.2.7): on-demand reads
+        // ("Sync now", panel Refresh) should not fail on a single blip. Never retried: auth or API errors.
+        $response = null;
+        for ($try = 1; $try <= 2; $try++) {
+            try {
+                $response = Http::asForm()->acceptJson()
+                    ->connectTimeout((int) config('wagw.whmcs.connect_timeout', self::CONNECT_TIMEOUT))
+                    ->timeout((int) config('wagw.whmcs.timeout', self::TIMEOUT))
+                    ->post($url, $form);
+            } catch (ConnectionException) {
+                if ($try === 1) {
+                    usleep(300000);
+
+                    continue;
+                }
+                throw $this->fail($installation, $action, 'unreachable');
+            } catch (Throwable) {
+                throw $this->fail($installation, $action, 'request_failed');
+            }
+            if ($try === 1 && in_array($response->status(), [502, 503, 504], true)) {
+                usleep(300000);
+
+                continue;
+            }
+            break;
         }
 
-        if (! $response->successful()) {
-            throw $this->fail($installation, $action, 'http_'.$response->status());
-        }
         $json = $response->json();
         if (! is_array($json)) {
-            throw $this->fail($installation, $action, 'invalid_response');
+            // An HTML page instead of JSON is almost always a hosting bot check or firewall page.
+            $looksHtml = stripos(ltrim(substr($response->body(), 0, 512)), '<') === 0;
+            throw $this->fail($installation, $action, $looksHtml ? 'blocked' : ($response->successful() ? 'invalid_response' : 'http_'.$response->status()));
         }
         if (($json['result'] ?? null) !== 'success') {
-            throw $this->fail($installation, $action, 'api_error');
+            throw $this->fail($installation, $action, self::apiErrorCode($json['message'] ?? null));
+        }
+        if (! $response->successful()) {
+            throw $this->fail($installation, $action, 'http_'.$response->status());
         }
 
         return $json;
@@ -410,6 +428,41 @@ class WhmcsApiClient
     private static function exponent(string $currency): int
     {
         return self::CURRENCY_EXPONENTS[strtoupper($currency)] ?? 2;
+    }
+
+    /**
+     * Maps WHMCS's error text to a fixed code; the text itself is never kept (it can echo request data).
+     * auth_failed: wrong identifier/secret; ip_not_allowed: the dashboard's IP is not in WHMCS's API IP
+     * allowlist; permission_denied: the API role lacks the command; api_error: anything else (including
+     * "Client Not Found").
+     */
+    public static function apiErrorCode(mixed $message): string
+    {
+        $text = is_string($message) ? strtolower($message) : '';
+
+        return match (true) {
+            str_contains($text, 'invalid ip') => 'ip_not_allowed',
+            str_contains($text, 'authentication failed'), str_contains($text, 'invalid identifier'),
+            str_contains($text, 'invalid secret') => 'auth_failed',
+            str_contains($text, 'permission') => 'permission_denied',
+            default => 'api_error',
+        };
+    }
+
+    /** Plain-language explanation of a WhmcsApiException reason, for admins (never contains secrets). */
+    public static function explain(string $reason): string
+    {
+        return match (true) {
+            $reason === 'not_configured' => 'The WHMCS API identifier and secret are not set for this installation (Settings > Installations).',
+            $reason === 'auth_failed' => 'WHMCS rejected the API identifier or secret. Create new API credentials in WHMCS and save them in Settings > Installations.',
+            $reason === 'ip_not_allowed' => 'WHMCS refused this dashboard\'s IP address. Add the dashboard server\'s IP under WHMCS Setup > General Settings > Security > API IP Access Restriction.',
+            $reason === 'permission_denied' => 'The WHMCS API role is missing a permission. Allow GetClients, GetClientsDetails, GetClientsProducts, GetClientsDomains and GetInvoices.',
+            $reason === 'blocked' => 'WHMCS answered with a web page instead of the API: a hosting firewall or bot check is blocking includes/api.php. Allow the dashboard server\'s IP for that path.',
+            $reason === 'unreachable' => 'WHMCS could not be reached (connection failed or timed out). Check the WHMCS URL and try again.',
+            str_starts_with($reason, 'http_') => 'WHMCS answered with HTTP '.substr($reason, 5).'. Check the WHMCS URL and that includes/api.php is reachable.',
+            $reason === 'invalid_response' => 'WHMCS answered, but not with API data. Check the WHMCS URL.',
+            default => 'WHMCS returned an error.',
+        };
     }
 
     private function fail(Installation $installation, string $action, string $code): WhmcsApiException

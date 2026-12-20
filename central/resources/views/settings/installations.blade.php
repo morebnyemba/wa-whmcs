@@ -49,7 +49,14 @@
                         <div><dt>Addon version</dt><dd>{{ $installation->addon_version ?? 'unknown' }}</dd></div>
                         <div><dt>Last heartbeat</dt><dd><span class="dot {{ $fresh ? 'dot-ok' : 'dot-warn' }}" aria-hidden="true"></span>{{ $installation->last_heartbeat_at?->toDateTimeString() ?? 'never' }} <span class="muted small">({{ $ago($installation->last_heartbeat_at) }})</span></dd></div>
                         <div><dt>Outbox backlog</dt><dd class="num">{{ $installation->outbox_backlog ?? 'unknown' }}</dd></div>
-                        <div><dt>WHMCS API</dt><dd>{{ $installation->whmcs_api_identifier_enc ? 'Configured' : 'Not configured' }}</dd></div>
+                        <div><dt>WHMCS API</dt><dd>{{ $installation->whmcs_api_identifier_enc ? 'Configured' : 'Not configured' }}
+                            @if ($installation->whmcs_api_identifier_enc)
+                                <form method="POST" action="{{ route('settings.installations.test-api', $installation) }}" class="inline">
+                                    @csrf
+                                    <button type="submit" class="secondary btn-sm"><x-icon name="zap" /> Test API</button>
+                                </form>
+                            @endif
+                        </dd></div>
                         <div><dt>Previous secret valid until</dt><dd>
                             @if ($installation->prev_secret_expires_at?->isFuture())
                                 {{ $installation->prev_secret_expires_at->toDateTimeString() }}
@@ -88,6 +95,17 @@
                                 <p class="hint">The new secret is shown once; the current one stays valid for {{ $previousSecretHours }} hours so you can update the WHMCS addon.</p>
                             </div>
                             <button type="submit" class="danger"><x-icon name="rotate" /> Rotate secret</button>
+                        </form>
+                        <form method="POST" action="{{ route('settings.installations.delete', $installation) }}" class="danger-zone danger-zone-delete">
+                            @csrf
+                            <div>
+                                <strong>Delete this installation</strong>
+                                <p class="hint">For a WHMCS site that no longer works or was added by mistake. Its conversations and messages are kept and move to Unassigned; its rules, client directory and received events are deleted; unsent notifications are cancelled; its WhatsApp numbers become shared. The WHMCS addon on that site stops working. This cannot be undone.</p>
+                                <label>Type <strong>{{ $installation->name }}</strong> to confirm
+                                    <input name="confirm_name" required maxlength="100" autocomplete="off">
+                                </label>
+                            </div>
+                            <button type="submit" class="danger"><x-icon name="trash" /> Delete installation</button>
                         </form>
                     </details>
                 </article>

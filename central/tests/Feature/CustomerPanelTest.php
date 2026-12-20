@@ -183,13 +183,13 @@ class CustomerPanelTest extends TestCase
         $this->assertNotNull($res->json('clients.0.profile_url'));
         $this->assertFalse($res->json('clients.0.whmcs.available'));
         $this->assertSame('unreachable', $res->json('clients.0.whmcs.reason'));
-        $this->assertStringContainsString('WHMCS unreachable', $res->json('clients.0.whmcs.notice'));
+        $this->assertStringContainsString('could not be reached', $res->json('clients.0.whmcs.notice'));
         $this->assertArrayNotHasKey('services', $res->json('clients.0.whmcs'));
-        $this->assertSame(['GetClientsProducts' => 1], $this->calls, 'stops at the first failed call');
+        $this->assertSame(['GetClientsProducts' => 2], $this->calls, 'one retry on a dropped connection, then stops at the first failed call');
         $this->assertFalse(Cache::has('whmcs:'.$this->one->id.':client:42:panel'));
 
         $this->actingAs($admin)->get('/conversations/'.$conv->id.'/customer')->assertOk()
-            ->assertSee('WHMCS unreachable')->assertSee('jane42@example.test');
+            ->assertSee('could not be reached')->assertSee('jane42@example.test');
 
         $this->whmcsDown = false;
         $this->actingAs($admin)->getJson('/conversations/'.$conv->id.'/customer')->assertJsonPath('clients.0.whmcs.available', true);
@@ -206,7 +206,7 @@ class CustomerPanelTest extends TestCase
         $conv3 = $this->conversation($bare, $this->client($bare, 9, '+263771000009'));
         $res = $this->actingAs($this->admin())->getJson('/conversations/'.$conv3->id.'/customer')->assertOk();
         $this->assertSame('not_configured', $res->json('clients.0.whmcs.reason'));
-        $this->assertStringContainsString('not configured', $res->json('clients.0.whmcs.notice'));
+        $this->assertStringContainsString('are not set', $res->json('clients.0.whmcs.notice'));
         $this->assertSame('jane9@example.test', $res->json('clients.0.email'));
     }
 

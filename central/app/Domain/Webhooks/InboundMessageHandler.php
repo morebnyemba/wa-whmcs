@@ -4,6 +4,7 @@ namespace App\Domain\Webhooks;
 
 use App\Domain\Conversations\ConversationService;
 use App\Domain\Conversations\Media;
+use App\Domain\Conversations\MediaPresenter;
 use App\Domain\Conversations\Message;
 use App\Domain\Conversations\MessageStatusMachine;
 use App\Domain\WhatsApp\WhatsappNumber;
@@ -124,6 +125,7 @@ class InboundMessageHandler
                 'meta_media_id' => $mediaInfo['id'],
                 'mime_type' => $mediaInfo['mime_type'],
                 'sha256' => $mediaInfo['sha256'],
+                'filename' => $mediaInfo['filename'] ?? null,
                 'status' => 'pending',
                 'attempts' => 0,
             ]);
@@ -149,7 +151,7 @@ class InboundMessageHandler
      * Maps a Meta message object to [messages.type, body, media info].
      *
      * @param  array<string, mixed>  $item
-     * @return array{0: string, 1: ?string, 2: ?array{id: string, mime_type: ?string, sha256: ?string}}
+     * @return array{0: string, 1: ?string, 2: ?array{id: string, mime_type: ?string, sha256: ?string, filename: ?string}}
      */
     public static function parse(array $item): array
     {
@@ -176,6 +178,7 @@ class InboundMessageHandler
                     'id' => $id,
                     'mime_type' => ($mime = $str($part['mime_type'] ?? null)) !== null ? Str::limit($mime, 100, '') : null,
                     'sha256' => $sha !== null && preg_match('/^[a-f0-9]{64}$/i', $sha) ? strtolower($sha) : null,
+                    'filename' => $type === 'document' ? MediaPresenter::cleanFilename($part['filename'] ?? null) : null,
                 ]];
 
             case 'location':

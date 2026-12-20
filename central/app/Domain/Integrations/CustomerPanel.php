@@ -73,6 +73,19 @@ class CustomerPanel
     }
 
     /**
+     * One client's profile (Contacts page, 0.2.7): directory data plus live WHMCS data. The caller has
+     * checked that the admin can see the client's installation.
+     *
+     * @return array<string, mixed>
+     */
+    public function forClient(WhmcsClient $client, bool $refresh = false): array
+    {
+        $client->loadMissing('installation');
+
+        return $this->clientRow($client, true, $refresh);
+    }
+
+    /**
      * @return array{0: Collection<int, WhmcsClient>, 1: bool, 2: ?string}
      */
     private function clientsFor(Conversation $conversation): array
@@ -107,6 +120,9 @@ class CustomerPanel
         $whmcsId = (int) $client->whmcs_client_id;
 
         return [
+            'id' => (int) $client->id,
+            'contact_url' => route('contacts.show', $client->id),
+            'sync_url' => route('contacts.sync', $client->id),
             'installation' => ['id' => (int) $client->installation_id, 'name' => (string) ($installation->name ?? '')],
             'whmcs_client_id' => $whmcsId,
             'name' => $client->fullName(),
@@ -115,7 +131,7 @@ class CustomerPanel
             'phone' => $client->whatsapp_e164 ?: ($client->phone_e164 ?: $client->phone_raw),
             'status' => (string) $client->client_status,
             'whatsapp_consent' => (string) $client->whatsapp_consent,
-            'synced_at' => $client->synced_at?->toIso8601String(),
+            'synced_at' => $client->lastSyncedAt()?->toIso8601String(),
             'profile_url' => $installation ? WhmcsApiClient::profileUrl($installation, $whmcsId) : null,
             'whmcs' => $live && $installation ? $this->live($installation, $whmcsId, $refresh) : null,
         ];
@@ -141,9 +157,7 @@ class CustomerPanel
             return [
                 'available' => false,
                 'reason' => $e->reason,
-                'notice' => $e->reason === 'not_configured'
-                    ? 'The WHMCS API is not configured for this installation. Showing directory data only.'
-                    : 'WHMCS unreachable. Showing directory data only; try Refresh in a moment.',
+                'notice' => WhmcsApiClient::explain($e->reason).' Showing directory data only.',
             ];
         }
 

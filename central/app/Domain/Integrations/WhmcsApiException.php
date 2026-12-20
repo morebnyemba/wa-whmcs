@@ -6,7 +6,7 @@ use RuntimeException;
 
 /**
  * A WHMCS External API failure with a fixed, secret-free reason: not_configured, unreachable, http_NNN,
- * invalid_response, api_error or request_failed. WHMCS's own error text is never kept.
+ * invalid_response, blocked, auth_failed, ip_not_allowed, permission_denied, api_error or request_failed. WHMCS's own error text is never kept.
  */
 class WhmcsApiException extends RuntimeException
 {

@@ -88,17 +88,11 @@
                         <li class="msg msg-{{ $row['direction'] }}" data-id="{{ $row['id'] }}">
                             @if ($row['body'] !== null && $row['body'] !== '')
                                 <div class="msg-body">{!! $inbox::whatsappHtml($row['body']) !!}</div>
-                            @elseif ($row['type'] !== 'text')
+                            @elseif ($row['type'] !== 'text' && $row['media'] === [])
                                 <div class="msg-body muted">[{{ $row['type'] }}]</div>
                             @endif
                             @foreach ($row['media'] as $media)
-                                <div class="msg-media">
-                                    @if ($media['url'])
-                                        <a href="{{ $media['url'] }}" target="_blank" rel="noopener"><x-icon name="paperclip" /> {{ $media['mime_type'] ?? 'Attachment' }}</a>
-                                    @else
-                                        <span class="muted"><x-icon name="paperclip" /> Attachment {{ $media['status'] }}</span>
-                                    @endif
-                                </div>
+                                @include('partials.msg-media', ['media' => $media])
                             @endforeach
                             <div class="msg-meta">
                                 @if ($m->kind === 'notification')<span class="msg-kind">Notification</span>@endif
