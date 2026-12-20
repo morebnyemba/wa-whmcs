@@ -54,6 +54,19 @@ foreach (array_keys(EventMapper::HOOKS) as $wagwHook) {
 }
 unset($wagwHook);
 
+// 0.2.12: WhatsApp notifications panel on the admin client summary page. Reads the local outbox only (no
+// network call in a hook); its Send on WhatsApp buttons post to the addon's own page.
+add_hook('AdminAreaClientSummaryPage', 1, static function (array $vars): string {
+    try {
+        $clientId = (int) ($vars['userid'] ?? 0);
+        $token = function_exists('generate_token') ? (string) generate_token('plain') : '';
+
+        return \WHMCS\Module\Addon\Wagw\Admin\ClientPanel::panel($clientId, 'addonmodules.php?module=wagw', $token);
+    } catch (Throwable $e) {
+        return '';
+    }
+});
+
 add_hook('AfterCronJob', 1, static function (array $vars = []): void {
     try {
         Dispatcher::runSafely(Dispatcher::SOURCE_HOOK);

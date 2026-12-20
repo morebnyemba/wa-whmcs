@@ -14,6 +14,15 @@
                 <span class="meta-chip is-blue"><x-icon name="server" /> {{ $selected->name }}</span>
                 <span class="meta-chip {{ $enabledCount > 0 ? 'is-green' : '' }}"><x-icon name="check-circle" /> <strong>{{ $enabledCount }}</strong> of {{ $rules->count() }} rules enabled</span>
             </x-slot:meta>
+            @if ($enabledCount < $rules->count())
+                <x-slot:actions>
+                    <form method="POST" action="{{ route('settings.rules.enable-linked') }}" class="inline">
+                        @csrf
+                        <input type="hidden" name="installation_id" value="{{ $selected->id }}">
+                        <button type="submit" title="Switch on every rule that has an approved template"><x-icon name="check-circle" /> Enable all linked rules</button>
+                    </form>
+                </x-slot:actions>
+            @endif
         @endif
     </x-page-header>
 

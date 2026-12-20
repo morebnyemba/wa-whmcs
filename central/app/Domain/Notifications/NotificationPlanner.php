@@ -89,7 +89,7 @@ class NotificationPlanner
      *
      * @throws RuntimeException when no active WhatsApp number can send for the installation (retryable)
      */
-    public function plan(WhmcsEvent $event): array
+    public function plan(WhmcsEvent $event, bool $resend = false): array
     {
         $installationId = (int) $event->installation_id;
         $envelope = self::withInvoiceLink((array) $event->payload, $installationId);
@@ -108,7 +108,7 @@ class NotificationPlanner
             return ['reason' => self::SKIP_RULE_DISABLED] + $result;
         }
 
-        $existing = DB::table('messages')->where('whmcs_event_id', $event->id)->where('rule_id', $rule->id)
+        $existing = $resend ? null : DB::table('messages')->where('whmcs_event_id', $event->id)->where('rule_id', $rule->id)
             ->first(['id', 'status', 'skip_reason']);
         if ($existing !== null) {
             return ['outcome' => $existing->status === 'skipped' ? self::OUTCOME_SKIPPED : self::OUTCOME_QUEUED,
@@ -162,11 +162,15 @@ class NotificationPlanner
             }
         }
 
-        $conversation = $this->conversationFor($sender, $recipient['wa_id'], $recipient['e164']);
         $status = $reason === null ? 'queued' : 'skipped';
+        if ($resend && $status === 'skipped') {
+            // A resend that still cannot go stores nothing; the caller shows the reason.
+            return ['outcome' => self::OUTCOME_SKIPPED, 'reason' => $reason] + $result;
+        }
+        $conversation = $this->conversationFor($sender, $recipient['wa_id'], $recipient['e164']);
         $now = now()->format('Y-m-d H:i:s');
 
-        $inserted = DB::table('messages')->insertOrIgnore(MessageStatusMachine::initial($status) + [
+        $row = [
             'uuid' => (string) Str::uuid(),
             'conversation_id' => $conversation->id,
             'installation_id' => $installationId,
@@ -188,7 +192,18 @@ class NotificationPlanner
             'rule_id' => $rule->id,
             'created_at' => $now,
             'updated_at' => $now,
-        ]) === 1;
+        ];
+
+        if ($resend) {
+            // Manual resend: a new message for the same event. rule_id stays NULL so the one-per-(event, rule)
+            // key of automatic notifications is untouched; whmcs_event_id keeps the link to the event.
+            $id = (int) DB::table('messages')->insertGetId(MessageStatusMachine::initial('queued') + ['rule_id' => null] + $row);
+            $conversation->forceFill(['last_message_at' => $now, 'last_message_preview' => Str::limit((string) $rendered['body'], 157)])->save();
+
+            return ['outcome' => self::OUTCOME_QUEUED, 'reason' => null, 'message_id' => $id, 'rule_id' => (int) $rule->id, 'created' => true];
+        }
+
+        $inserted = DB::table('messages')->insertOrIgnore(MessageStatusMachine::initial($status) + $row) === 1;
 
         $row = DB::table('messages')->where('whmcs_event_id', $event->id)->where('rule_id', $rule->id)
             ->first(['id', 'status', 'skip_reason']);

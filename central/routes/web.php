@@ -6,6 +6,7 @@ use App\Http\Controllers\Dashboard\ContactController;
 use App\Http\Controllers\Dashboard\ContactLinkController;
 use App\Http\Controllers\Dashboard\ConversationController;
 use App\Http\Controllers\Dashboard\CustomerPanelController;
+use App\Http\Controllers\Dashboard\EventController;
 use App\Http\Controllers\Dashboard\HomeController;
 use App\Http\Controllers\Dashboard\InboxController;
 use App\Http\Controllers\Dashboard\MediaController;
@@ -97,6 +98,8 @@ Route::middleware(['auth', 'can:manage-settings'])->group(function () {
 // T-12: notification rules per installation with preview (super_admin).
 Route::middleware(['auth', 'can:manage-settings'])->group(function () {
     Route::get('/settings/rules', [RuleController::class, 'index'])->name('settings.rules');
+    Route::post('/settings/rules/enable-linked', [RuleController::class, 'enableLinked'])
+        ->middleware('throttle:10,1,settings.rules.enable-linked')->name('settings.rules.enable-linked');
     Route::post('/settings/rules/{rule}', [RuleController::class, 'update'])
         ->whereNumber('rule')->name('settings.rules.update');
 });
@@ -121,6 +124,10 @@ Route::middleware('auth')->group(function () {
 Route::middleware('auth')->group(function () {
     Route::get('/monitoring', MonitoringController::class)->name('monitoring');
     Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications');
+    // 0.2.12: every WHMCS event and its outcome; Send now / Resend.
+    Route::get('/notifications/events', [EventController::class, 'index'])->name('notifications.events');
+    Route::post('/events/{event}/send', [EventController::class, 'send'])
+        ->whereNumber('event')->middleware('throttle:30,1,events.send')->name('events.send');
     Route::post('/notifications/{message}/retry', [NotificationController::class, 'retry'])
         ->whereNumber('message')->middleware('throttle:60,1,notifications.retry')->name('notifications.retry');
 });

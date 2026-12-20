@@ -90,8 +90,10 @@ class EventProcessor
             return DB::transaction(function () use ($event, $id, $token, &$lost): string {
                 $plan = $this->planner->plan($event);
                 $status = $plan['outcome'] === NotificationPlanner::OUTCOME_IGNORED ? 'ignored' : 'processed';
-                $note = $plan['outcome'] === NotificationPlanner::OUTCOME_SKIPPED && $plan['message_id'] === null
-                    ? 'skipped: '.$plan['reason']
+                // Every event that produced no message keeps the reason (shown in Notifications > Events), so
+                // nothing is dropped silently: "ignored: rule_disabled", "skipped: no_recipient", ...
+                $note = $plan['message_id'] === null && $plan['reason'] !== null && $plan['reason'] !== 'directory_only'
+                    ? ($plan['outcome'] === NotificationPlanner::OUTCOME_SKIPPED ? 'skipped: ' : 'ignored: ').$plan['reason']
                     : null;
 
                 $released = Lease::release('whmcs_events', $id, $token, [

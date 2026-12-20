@@ -14,6 +14,11 @@
     @include('partials.alerts')
     @include('partials.flash')
 
+    <nav class="filters contact-tabs" aria-label="Notification views">
+        <a class="chip" href="{{ route('notifications') }}" aria-current="true"><x-icon name="send" /> Messages</a>
+        <a class="chip" href="{{ route('notifications.events') }}"><x-icon name="zap" /> WHMCS events</a>
+    </nav>
+
     <form method="GET" action="{{ route('notifications') }}" class="filter-bar" aria-label="Filter messages">
         <label>Status
             <select name="status">

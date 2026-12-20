@@ -910,3 +910,10 @@ button.is-busy:not(.btn-icon):not(.secondary):not(.ghost):not(.danger)::after { 
     /* Forms inside a card cell (WhatsApp numbers) wrap instead of pushing the card wider. */
     table.grid.stack .number-add { flex-wrap: wrap; }
 }
+
+/* 0.2.12 WHMCS event outcomes */
+.event-outcome { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.event-send { margin-top: var(--space-2); }
+.profile-events { margin-bottom: var(--space-4); padding: var(--space-4) var(--space-5); }
+.profile-events .list-row-end { flex-direction: column; align-items: flex-end; }
+@media (max-width: 640px) { .profile-events .list-row-end { align-items: flex-start; } }

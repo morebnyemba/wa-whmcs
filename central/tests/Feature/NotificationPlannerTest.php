@@ -416,7 +416,7 @@ class NotificationPlannerTest extends TestCase
         $event = $this->ingest('invoice.paid', ['whatsapp_consent' => 'granted']);
         $planner = new class extends NotificationPlanner
         {
-            public function plan(WhmcsEvent $event): array
+            public function plan(WhmcsEvent $event, bool $resend = false): array
             {
                 throw new \RuntimeException('SQL: insert into messages values (\'+263771234567\', \'jane@example.test\')');
             }

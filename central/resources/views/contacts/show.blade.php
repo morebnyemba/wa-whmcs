@@ -61,6 +61,20 @@
         </section>
     </div>
 
+    <section class="card profile-events">
+        <h2 class="card-title"><x-icon name="bell" /> WhatsApp notifications</h2>
+        @forelse ($events as $event)
+            <div class="list-row">
+                <span><span class="cell-strong">{{ \App\Domain\Notifications\NotificationRule::labelFor($event->event_type) }}</span>
+                    <span class="cell-sub">{{ $event->received_at?->format('Y-m-d H:i') }} · #{{ $event->id }}</span></span>
+                <span class="list-row-end">@include('partials.event-outcome', ['event' => $event])</span>
+            </div>
+        @empty
+            <p class="muted">No WHMCS events for this client yet.</p>
+        @endforelse
+        @if ($events->count() >= 20)<p class="muted small"><a href="{{ route('notifications.events') }}">See all events</a></p>@endif
+    </section>
+
     @if ($w && ! $w['available'])
         <div class="callout callout-warning" role="status"><x-icon name="alert-triangle" /><div>{{ $w['notice'] }}</div></div>
     @elseif ($w)

@@ -7,6 +7,7 @@ use App\Domain\Contacts\ClientSync;
 use App\Domain\Contacts\ContactDirectory;
 use App\Domain\Contacts\WhmcsClient;
 use App\Domain\Conversations\Inbox;
+use App\Domain\Events\EventHistory;
 use App\Domain\Integrations\CustomerPanel;
 use App\Domain\Integrations\Installation;
 use App\Http\Controllers\Controller;
@@ -48,7 +49,7 @@ class ContactController extends Controller
         ])->header('Cache-Control', 'no-store, private');
     }
 
-    public function show(Request $request, WhmcsClient $client, CustomerPanel $panel, ContactDirectory $directory, Inbox $inbox): Response
+    public function show(Request $request, WhmcsClient $client, CustomerPanel $panel, ContactDirectory $directory, Inbox $inbox, EventHistory $events): Response
     {
         /** @var Admin $admin */
         $admin = $request->user();
@@ -58,6 +59,7 @@ class ContactController extends Controller
             'client' => $client,
             'profile' => $panel->forClient($client, $request->boolean('refresh')),
             'conversations' => $directory->conversationsOf($admin, $client),
+            'events' => $events->forClient($admin, (int) $client->installation_id, (int) $client->whmcs_client_id),
             'inbox' => $inbox,
             'unreadTotal' => $inbox->unreadTotal($admin),
         ])->header('Cache-Control', 'no-store, private');

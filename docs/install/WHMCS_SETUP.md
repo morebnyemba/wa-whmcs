@@ -118,6 +118,10 @@ Invoice notifications can attach the invoice PDF and a View invoice button. The 
 
 If the addon log says `pdfInvoice() is not available`, this WHMCS version doesn't offer the generator to modules; notifications fall back to text.
 
+## 5b. WhatsApp panel on the client page
+
+The client summary page in WHMCS shows a **WhatsApp notifications** panel with the client's recent events. **Send on WhatsApp** asks the dashboard to send that notification now, or again if it already went. Consent and opt-outs still apply; when nothing can be sent, the page says why.
+
 ## 6. Customer panel: read-only API credential (recommended)
 
 The dashboard shows each client's services, domains and unpaid invoices next to a conversation. It reads them

@@ -57,6 +57,39 @@ class RuleController extends Controller
         ]);
     }
 
+    /**
+     * POST /settings/rules/enable-linked (0.2.12): switches on every rule of one installation that has an
+     * APPROVED template with every parameter mapped. Consent stays required, so clients without consent are
+     * still skipped. Each rule change is audited.
+     */
+    public function enableLinked(Request $request): RedirectResponse
+    {
+        $data = $request->validate(['installation_id' => ['required', 'integer', Rule::exists('installations', 'id')]]);
+        $installationId = (int) $data['installation_id'];
+        /** @var Admin|null $admin */
+        $admin = $request->user() instanceof Admin ? $request->user() : null;
+
+        $enabled = [];
+        $rules = NotificationRule::query()->with('template')->where('installation_id', $installationId)->where('enabled', false)->get();
+        foreach ($rules as $rule) {
+            $template = $rule->template;
+            if ($template === null || ! $template->isSendable() || ! TemplateRenderer::mapIsComplete($template, (array) $rule->param_map)) {
+                continue;
+            }
+            $rule->forceFill(['enabled' => true, 'updated_by' => $admin?->getKey(), 'updated_at' => now()])->save();
+            Audit::record('rule_changed', $rule, ['event_type' => $rule->event_type, 'fields' => ['enabled'], 'enabled' => true, 'bulk' => true], admin: $admin);
+            $enabled[] = NotificationRule::labelFor($rule->event_type);
+        }
+
+        $back = redirect()->route('settings.rules', ['installation' => $installationId]);
+        $left = $rules->count() - count($enabled);
+
+        return $enabled === []
+            ? $back->with('status', 'No rule could be switched on: every remaining rule still needs an approved template.')
+            : $back->with('status', 'Switched on '.count($enabled).' '.(count($enabled) === 1 ? 'rule' : 'rules').': '.implode(', ', $enabled).'.'
+                .($left > 0 ? " {$left} still need an approved template." : ''));
+    }
+
     public function update(Request $request, NotificationRule $rule, TemplateSync $sync): RedirectResponse
     {
         $data = $request->validate([

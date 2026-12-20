@@ -172,6 +172,15 @@ function wagw_upgrade(array $vars): void
 function wagw_output(array $vars): void
 {
     try {
+        if (($_GET['action'] ?? null) === 'resend' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+            // 0.2.12: Send on WhatsApp from the client summary page. WHMCS's CSRF check first.
+            if (function_exists('check_token')) {
+                check_token('WHMCS.admin.default');
+            }
+            echo \WHMCS\Module\Addon\Wagw\Admin\ClientPanel::resend($vars, $_POST);
+
+            return;
+        }
         if (($_GET['action'] ?? null) === 'sso') {
             // T-20: Open Inbox lands here in a new tab; mint a fresh token and auto-POST it to /sso/whmcs.
             echo AdminPage::ssoLaunch($vars, wagw_current_admin_id());

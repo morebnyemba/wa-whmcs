@@ -104,6 +104,12 @@ final class Client
         return $this->request('POST', self::PATH_EVENTS, ['events' => array_values($events)]);
     }
 
+    /** 0.2.12: "Send on WhatsApp" from the client page; the dashboard sends the event's notification now. */
+    public function resendEvent(string $eventKey): Response
+    {
+        return $this->request('POST', self::PATH_EVENTS.'/resend', ['event_key' => $eventKey]);
+    }
+
     /** ADR-015: one invoice PDF, base64 in a signed JSON body. */
     public function postInvoicePdf(int $invoiceId, ?string $invoiceNumber, string $pdf): Response
     {
