@@ -6,7 +6,9 @@ use App\Domain\Admin\Admin;
 use App\Domain\Audit\Audit;
 use App\Domain\Integrations\Installation;
 use App\Domain\Notifications\NotificationRule;
+use App\Domain\Notifications\RuleAutoLinker;
 use App\Domain\Templates\MessageTemplate;
+use App\Domain\Templates\TemplateLibrary;
 use App\Domain\Templates\TemplateRenderer;
 use App\Domain\Templates\TemplateSync;
 use App\Http\Controllers\Controller;
@@ -23,9 +25,11 @@ use InvalidArgumentException;
  */
 class RuleController extends Controller
 {
-    public function index(Request $request, TemplateRenderer $renderer): View
+    public function index(Request $request, TemplateRenderer $renderer, RuleAutoLinker $linker): View
     {
         NotificationRule::seedDefaultsForAll(); // idempotent: every installation has every rule, disabled by default
+        // 0.2.8: link each rule to its APPROVED recommended template and fill unmapped parameters (never enables).
+        $linked = $linker->run();
 
         $installations = Installation::query()->orderBy('name')->get(['id', 'name', 'status']);
         $selected = $installations->firstWhere('id', (int) $request->query('installation'))
@@ -49,6 +53,7 @@ class RuleController extends Controller
             'previews' => $previews,
             'policies' => NotificationRule::POLICIES,
             'consentOverride' => (bool) config('wagw.notifications.allow_consent_not_required', false),
+            'autoLinked' => $linked,
         ]);
     }
 
@@ -83,13 +88,17 @@ class RuleController extends Controller
             $submitted !== [] => $data['param_map'],
             default => (array) $rule->param_map,
         };
+        // 0.2.8: a recommended template's parameters link themselves; only slots left blank are filled.
+        if ($template !== null && ! TemplateRenderer::mapIsComplete($template, $paramMap)) {
+            $paramMap = RuleAutoLinker::fillBlanks($paramMap, TemplateLibrary::suggestedMap($template));
+        }
 
         if ($enabled) {
             if ($template === null || ! $template->isSendable()) {
                 return $back->withErrors(['enabled' => "{$rule->event_type}: choose an APPROVED template before enabling the rule."]);
             }
             if (! TemplateRenderer::mapIsComplete($template, $paramMap)) {
-                return $back->withErrors(['enabled' => "{$rule->event_type}: map every template parameter to a payload field before enabling the rule."]);
+                return $back->withErrors(['enabled' => "{$rule->event_type}: this template's parameters could not be linked automatically (it is not one of the recommended templates, or it was changed in WhatsApp Manager). Open the rule, fill in a payload field for each parameter, then enable it."]);
             }
         }
 

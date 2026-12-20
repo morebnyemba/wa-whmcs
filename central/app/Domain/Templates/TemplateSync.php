@@ -6,6 +6,7 @@ use App\Domain\Admin\Admin;
 use App\Domain\Audit\Audit;
 use App\Domain\Monitoring\SystemStatus;
 use App\Domain\Notifications\NotificationRule;
+use App\Domain\Notifications\RuleAutoLinker;
 use App\Domain\WhatsApp\GatewayException;
 use App\Domain\WhatsApp\WhatsAppGateway;
 use App\Domain\WhatsApp\WhatsappNumber;
@@ -32,7 +33,7 @@ class TemplateSync
     public function __construct(private readonly WhatsAppGateway $gateway) {}
 
     /**
-     * @return array{wabas: list<string>, created: int, updated: int, unchanged: int, deleted: int, skipped: int, rules_disabled: int, not_approved: list<string>}
+     * @return array{wabas: list<string>, created: int, updated: int, unchanged: int, deleted: int, skipped: int, rules_disabled: int, not_approved: list<string>, rules_linked: int}
      *
      * @throws GatewayException when Meta cannot be reached or rejects the token
      */
@@ -46,6 +47,9 @@ class TemplateSync
             $remote = $this->gateway->listTemplates($waba); // network first, then short DB work
             $this->apply($waba, $remote, $report);
         }
+
+        // 0.2.8: rules pick up their recommended templates once those are APPROVED (never enabled here).
+        $report['rules_linked'] = (new RuleAutoLinker)->run()['linked'];
 
         if ($wabas !== []) {
             SystemStatus::put('meta.last_ok', ['at' => now()->toIso8601String(), 'source' => 'template_sync']);
@@ -77,6 +81,9 @@ class TemplateSync
         $template->forceFill(['meta_status' => $status, 'synced_at' => now()])->save();
         if ($was === 'APPROVED' && $status !== 'APPROVED') {
             $this->disableRulesFor($template);
+        }
+        if ($was !== 'APPROVED' && $status === 'APPROVED') {
+            (new RuleAutoLinker)->run();
         }
 
         return $template;

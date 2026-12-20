@@ -18,6 +18,11 @@
     </x-page-header>
 
     @include('partials.flash')
+    @if (($autoLinked['linked'] ?? 0) + ($autoLinked['mapped'] ?? 0) > 0)
+        <div class="notice" role="status"><x-icon name="link" /><div>
+            Linked {{ $autoLinked['linked'] + $autoLinked['mapped'] }} {{ $autoLinked['linked'] + $autoLinked['mapped'] === 1 ? 'rule' : 'rules' }} to their approved recommended templates, with every parameter mapped. They stay off until you enable them.
+        </div></div>
+    @endif
 
     @if ($installations->isEmpty())
         <div class="card"><div class="empty"><x-icon name="server" /><strong>No installations yet.</strong>
@@ -109,7 +114,7 @@
                             <fieldset>
                                 <legend>Template parameters</legend>
                                 <p class="hint">Changing the template clears this map: save, then map the new template.</p>
-                                @if ($suggest !== [])<p class="hint"><x-icon name="info" /> Filled in from the recommended template library. Check the fields, then save the rule.</p>@endif
+                                @if ($suggest !== [])<p class="hint"><x-icon name="info" /> Filled in from the recommended template library. Saving or enabling the rule uses these fields.</p>@endif
                                 <div class="form-grid">
                                     @foreach ($params as $i => $param)
                                         @php($field = $rule->template->param_style === 'named' ? $param['key'] : $i)

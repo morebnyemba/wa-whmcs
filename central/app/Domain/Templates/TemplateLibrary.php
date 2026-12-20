@@ -6,8 +6,8 @@ namespace App\Domain\Templates;
  * The recommended WhatsApp templates (resources/templates/whatsapp-library.json): one informative UTILITY
  * template per notifiable WHMCS event, written to Meta's template rules (checked 2026-12-17). Operators create
  * them in WhatsApp Manager; once synced, a template whose name and language match an entry gets its parameter
- * map suggested in Settings > Rules and Templates. A suggestion is only a form default: nothing is saved until an
- * admin saves the rule, so mapping stays an explicit decision.
+ * map linked automatically (0.2.8, RuleAutoLinker): a rule with no template gets its APPROVED library template and
+ * map, and blank slots are filled. Enabling a rule stays an explicit admin decision.
  */
 class TemplateLibrary
 {
