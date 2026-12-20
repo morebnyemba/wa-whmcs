@@ -142,7 +142,7 @@ If you used `install.sh` without `--install-cron`, or the installer says to add 
 **Cron Jobs** > Add New Cron Job, **Once Per Minute**, and paste the line it gave you, for example:
 
 ```
-* * * * * /opt/alt/php84/usr/bin/php /home/CPUSER/wagw/current/artisan schedule:run >/dev/null 2>&1 # wagw-central
+* * * * * /opt/alt/php84/usr/bin/php /home/CPUSER/wagw/current/artisan wagw:cron >/dev/null 2>&1 # wagw-central
 ```
 
 **CloudLinux website isolation.** If the site uses CloudLinux Isolates, PHP running for the website writes your
@@ -150,7 +150,7 @@ home folder into a private copy (`~/.cagefs/websites/<id>/home`) that cron and T
 seems to be missing. The installer detects this and runs the job inside the site's isolation instead:
 
 ```
-* * * * * cagefs_enter_site wagw-central.example.com /opt/alt/php84/usr/bin/php /home/CPUSER/wagw/current/artisan schedule:run >/dev/null 2>&1 # wagw-central
+* * * * * cagefs_enter_site wagw-central.example.com /opt/alt/php84/usr/bin/php /home/CPUSER/wagw/current/artisan wagw:cron >/dev/null 2>&1 # wagw-central
 ```
 
 Use the exact line the installer printed (it has your paths). The scheduler runs the message runner every minute,

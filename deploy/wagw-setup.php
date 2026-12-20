@@ -839,7 +839,8 @@ function wagw_site_domain($app)
 function wagw_setup_cron($app, $auto, $isolated)
 {
     $php = wagw_php_cli();
-    $job = wagw_sh($php) . ' ' . wagw_sh($app . '/current/artisan') . ' schedule:run';
+    // wagw:cron (0.2.13), not schedule:run: it needs neither ext-dom nor proc_open, which shared hosts often lack.
+    $job = wagw_sh($php) . ' ' . wagw_sh($app . '/current/artisan') . ' wagw:cron';
     $canAuto = $auto;
     $note = '';
     if ($isolated) {
@@ -854,7 +855,8 @@ function wagw_setup_cron($app, $auto, $isolated)
         return array('line' => $line, 'status' => 'manual', 'message' => $note ?: 'Add the cron job yourself.', 'isolated' => $isolated);
     }
     $r = wagw_cron_install($line, '# wagw-central', function ($l) use ($app) {
-        return strpos($l, 'schedule:run') !== false && (strpos($l, $app . '/current') !== false || strpos($l, '/wagw/current') !== false);
+        return (strpos($l, 'schedule:run') !== false || strpos($l, 'wagw:cron') !== false)
+            && (strpos($l, $app . '/current') !== false || strpos($l, '/wagw/current') !== false);
     });
     $r['line'] = $line;
     $r['isolated'] = $isolated;

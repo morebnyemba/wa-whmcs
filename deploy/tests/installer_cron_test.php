@@ -54,9 +54,9 @@ foreach (array('c_', 'a_') as $p) {
 // Dashboard line: plain, and through cagefs_enter_site on an isolated site.
 $_SESSION = array('cfg' => array('url' => 'https://wagw-central.example.com'));
 $r = c_wagw_setup_cron('/home/u/wagw', false, false);
-check($r['status'] === 'manual' && preg_match('#^\* \* \* \* \* .*php(\.exe)?\"? /home/u/wagw/current/artisan schedule:run >/dev/null 2>&1 \# wagw-central$#', $r['line']) === 1, 'dashboard line without isolation: ' . $r['line']);
+check($r['status'] === 'manual' && preg_match('#^\* \* \* \* \* .*php(\.exe)?\"? /home/u/wagw/current/artisan wagw:cron >/dev/null 2>&1 \# wagw-central$#', $r['line']) === 1, 'dashboard line without isolation: ' . $r['line']);
 $r = c_wagw_setup_cron('/home/u/wagw', true, true);
-check(preg_match('#^\* \* \* \* \* \S*cagefs_enter_site wagw-central\.example\.com .*php(\.exe)?\"? /home/u/wagw/current/artisan schedule:run >/dev/null 2>&1 \# wagw-central$#', $r['line']) === 1, 'dashboard line on an isolated site: ' . $r['line']);
+check(preg_match('#^\* \* \* \* \* \S*cagefs_enter_site wagw-central\.example\.com .*php(\.exe)?\"? /home/u/wagw/current/artisan wagw:cron >/dev/null 2>&1 \# wagw-central$#', $r['line']) === 1, 'dashboard line on an isolated site: ' . $r['line']);
 check($r['status'] === 'manual', 'isolated site without a visible cagefs_enter_site is left to the user: ' . $r['message']);
 $_SESSION = array('cfg' => array('url' => 'https://bad host;rm -rf/'));
 $r = c_wagw_setup_cron('/home/u/wagw', true, true);

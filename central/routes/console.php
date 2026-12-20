@@ -3,7 +3,8 @@
 use Illuminate\Support\Facades\Schedule;
 
 /*
-| Scheduler (ARCHITECTURE.md §10.1, ADR-003). cPanel cron calls `php artisan schedule:run` every minute.
+| Scheduler (ARCHITECTURE.md §10.1, ADR-003). cPanel cron calls `php artisan wagw:cron` every minute (0.2.13; it runs
+| these same tasks in-process, without ext-dom or proc_open; `schedule:run` still works where both exist).
 | Commands are registered by the tasks that create them; keep these exact definitions:
 |
 |   T-13: Schedule::command('wagw:run')->everyMinute()->withoutOverlapping(5);
