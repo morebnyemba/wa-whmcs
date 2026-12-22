@@ -465,7 +465,7 @@ class ReplyTest extends TestCase
         config(['wagw.replies.media_enabled' => true]);
         $this->actingAs($admin)->get(route('conversations.show', $closed->id))->assertOk()
             ->assertSee('data-window-open="0"', false)
-            ->assertSee('id="template-picker" open', false)
+            ->assertSee('id="template-picker" data-composer-pop>', false) // opens over the chat on demand
             ->assertSee('name="file"', false);
     }
 

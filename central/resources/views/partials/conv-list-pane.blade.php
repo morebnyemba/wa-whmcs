@@ -60,7 +60,11 @@
                     <span class="conv-main">
                         <span class="conv-top">
                             <span class="conv-name">{{ $row['name'] }}</span>
-                            <time class="conv-time" datetime="{{ $row['last_message_at'] }}">{{ $c->last_message_at?->format('Y-m-d H:i') }}</time>
+                            <time class="conv-time" datetime="{{ $row['last_message_at'] }}">{{ $c->last_message_at === null ? '' : ($c->last_message_at->isToday() ? $c->last_message_at->format('H:i') : ($c->last_message_at->isYesterday() ? 'Yesterday' : $c->last_message_at->format($c->last_message_at->isCurrentYear() ? 'j M' : 'j M Y'))) }}</time>
+                        </span>
+                        <span class="conv-bottom">
+                            <span class="conv-preview">{{ $row['preview'] ?? '' }}</span>
+                            <span class="badge conv-unread" @if ($row['unread_count'] === 0) hidden @endif>{{ $row['unread_count'] }}</span>
                         </span>
                         <span class="conv-mid">
                             <span class="conv-phone muted">{{ $row['phone'] }}</span>
@@ -69,10 +73,6 @@
                                 <span class="tag tag-warn" data-match>{{ $row['match_status'] === 'ambiguous' ? 'Ambiguous' : 'Unmatched' }}</span>
                             @endif
                             @if ($row['opted_out'])<span class="tag tag-danger">Opted out</span>@endif
-                        </span>
-                        <span class="conv-bottom">
-                            <span class="conv-preview">{{ $row['preview'] ?? '' }}</span>
-                            <span class="badge conv-unread" @if ($row['unread_count'] === 0) hidden @endif>{{ $row['unread_count'] }}</span>
                         </span>
                     </span>
                 </a>

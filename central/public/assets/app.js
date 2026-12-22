@@ -60,6 +60,31 @@
         return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
     }
 
+    function clock(d) {
+        function pad(n) { return n < 10 ? '0' + n : String(n); }
+        return pad(d.getHours()) + ':' + pad(d.getMinutes());
+    }
+
+    /** 'today', 'yesterday' or '' for a date in the reader's own time zone. */
+    function nearDay(d) {
+        var day = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+        var now = new Date();
+        if (day === new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) { return 'today'; }
+        return day === new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime() ? 'yesterday' : '';
+    }
+
+    var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    var DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+    /** Conversation list: 14:05 today, Yesterday, 17 Dec, 17 Dec 2025. Same format as conv-list-pane. */
+    function formatListTime(iso) {
+        var d = new Date(iso || '');
+        if (isNaN(d.getTime())) { return ''; }
+        var near = nearDay(d);
+        if (near) { return near === 'today' ? clock(d) : 'Yesterday'; }
+        return d.getDate() + ' ' + MONTHS[d.getMonth()] + (d.getFullYear() === new Date().getFullYear() ? '' : ' ' + d.getFullYear());
+    }
+
     function intData(name, fallback) {
         var v = parseInt(body.getAttribute('data-' + name), 10);
         return isNaN(v) || v <= 0 ? fallback : v;
@@ -160,8 +185,8 @@
         avatar.setAttribute('aria-hidden', 'true');
         var main = el('span', 'conv-main');
         main.appendChild(top);
-        main.appendChild(mid);
         main.appendChild(bottom);
+        main.appendChild(mid);
         a.appendChild(avatar);
         a.appendChild(main);
         li.appendChild(a);
@@ -177,7 +202,7 @@
             avatar.textContent = initials(row.name);
         }
         var time = li.querySelector('.conv-time');
-        time.textContent = formatTime(row.last_message_at);
+        time.textContent = formatListTime(row.last_message_at);
         time.setAttribute('datetime', row.last_message_at || '');
         li.querySelector('.conv-phone').textContent = row.phone;
         li.querySelector('.tag-inst').textContent = installationLabel(row);
@@ -257,7 +282,9 @@
                 box.classList.remove('is-open');
                 box.classList.add('is-closed');
                 box.setAttribute('data-open', '0');
-                box.textContent = 'Customer service window closed. Only approved templates can be sent.';
+                box.textContent = '';
+                box.appendChild(el('span', 'window-long', 'Customer service window closed.'));
+                box.appendChild(document.createTextNode(' Only approved templates can be sent.'));
                 if (composer) {
                     composer.setAttribute('data-window-open', '0');
                 }
@@ -273,9 +300,10 @@
             box.classList.add('is-open');
             box.setAttribute('data-open', '1');
             box.textContent = '';
-            box.appendChild(document.createTextNode('Customer service window open: closes in '));
+            box.appendChild(el('span', 'window-long', 'Customer service window open: closes in'));
+            box.appendChild(el('span', 'window-short', 'Reply window closes in'));
+            box.appendChild(document.createTextNode(' '));
             box.appendChild(el('span', 'countdown', pad(h) + ':' + pad(m) + ':' + pad(s)));
-            box.appendChild(document.createTextNode('. Free-form replies are allowed.'));
             if (composer) {
                 composer.setAttribute('data-window-open', '1');
             }
@@ -474,6 +502,38 @@
         return li;
     }
 
+    /**
+     * Day headings, HH:MM times and grouping of back-to-back messages, in the reader's own time zone.
+     * Runs on load (over the server's UTC version) and whenever messages were added.
+     */
+    function dressThread() {
+        var thread = document.getElementById('thread');
+        if (!thread) { return; }
+        Array.prototype.forEach.call(thread.querySelectorAll('.thread-day'), function (n) { n.remove(); });
+        var lastDay = '';
+        var last = null;
+        Array.prototype.forEach.call(thread.querySelectorAll('li.msg'), function (li) {
+            var time = li.querySelector('.msg-meta time');
+            var d = new Date((time && time.getAttribute('datetime')) || '');
+            if (isNaN(d.getTime())) { last = null; return; }
+            time.textContent = clock(d);
+            time.title = formatTime(time.getAttribute('datetime'));
+            var day = d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate();
+            var out = li.classList.contains('msg-out');
+            if (day !== lastDay) {
+                var near = nearDay(d);
+                var label = near ? near.charAt(0).toUpperCase() + near.slice(1)
+                    : DAYS[d.getDay()] + ', ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear();
+                var head = el('li', 'thread-day');
+                head.appendChild(el('span', null, label));
+                thread.insertBefore(head, li);
+            }
+            li.classList.toggle('is-grouped', day === lastDay && last !== null && last.out === out && d.getTime() - last.at < 300000);
+            lastDay = day;
+            last = { out: out, at: d.getTime() };
+        });
+    }
+
     function applyConversation(data) {
         var thread = document.getElementById('thread');
         if (!thread) {
@@ -492,6 +552,7 @@
             body.setAttribute('data-last-message-id', String(Math.max(msg.id, intData('last-message-id', 0))));
         });
         if ((data.messages || []).length) {
+            dressThread();
             var empty = document.getElementById('thread-empty');
             if (empty) {
                 empty.remove();
@@ -630,9 +691,13 @@
 
     // ---- composer (T-18) ---------------------------------------------------------------------------
 
-    function composerStatus(text, isError) {
+    var statusTimer = null;
+
+    function composerStatus(text, isError, fades) {
         var node = document.getElementById('composer-status');
+        clearTimeout(statusTimer);
         if (node) {
+            if (fades) { statusTimer = setTimeout(function () { composerStatus('', false); }, 4000); }
             node.textContent = text || '';
             node.classList.toggle('is-error', !!isError);
         }
@@ -644,10 +709,6 @@
             composer.setAttribute('data-window-open', '0');
         }
         renderWindow({ open: false, expires_at: '', seconds_left: 0 });
-        var picker = document.getElementById('template-picker');
-        if (picker) {
-            picker.open = true;
-        }
     }
 
     function appendSent(row) {
@@ -657,6 +718,7 @@
         }
         if (!thread.querySelector('li.msg[data-id="' + row.id + '"]')) {
             thread.appendChild(buildMessage(row));
+            dressThread();
         }
         var empty = document.getElementById('thread-empty');
         if (empty) {
@@ -689,8 +751,11 @@
             .then(function (r) {
                 if (r.status === 201 || r.status === 202) {
                     form.reset();
+                    growReply();
+                    closePops();
+                    toLatest();
                     appendSent(r.data.message);
-                    composerStatus(r.status === 201 ? 'Sent.' : 'Queued: it will be sent shortly.', false);
+                    composerStatus(r.status === 201 ? 'Sent.' : 'Queued: it will be sent shortly.', false, true);
                     schedule(0);
                     return;
                 }
@@ -720,6 +785,47 @@
     }
 
     document.addEventListener('submit', submitReply);
+
+    // The reply box is one line and grows with the text (CSS caps the height, then it scrolls).
+    var replyBox = document.getElementById('reply-text');
+
+    function growReply() {
+        if (!replyBox) { return; }
+        replyBox.style.height = 'auto';
+        replyBox.style.height = (replyBox.scrollHeight + replyBox.offsetHeight - replyBox.clientHeight) + 'px';
+        if (stick && threadWrap) { threadWrap.scrollTop = threadWrap.scrollHeight; } // set further down, before any typing
+    }
+
+    if (replyBox) {
+        replyBox.addEventListener('input', growReply);
+        growReply();
+    }
+
+    // Template, attachment and header menus: one open at a time; Esc or a click elsewhere closes them.
+    // Esc also closes the customer panel (CSS :target).
+    var pops = Array.prototype.slice.call(document.querySelectorAll('[data-composer-pop], .conv-more'));
+
+    function closePops(except) {
+        pops.forEach(function (d) { if (d !== except) { d.open = false; } });
+    }
+
+    if (pops.length) {
+        document.addEventListener('click', function (e) {
+            closePops(pops.filter(function (d) { return d.contains(e.target); })[0]);
+        });
+        document.addEventListener('keydown', function (e) {
+            if (e.key !== 'Escape') { return; }
+            var open = pops.filter(function (d) { return d.open; })[0];
+            if (open) {
+                open.open = false;
+                open.querySelector('summary').focus();
+                e.stopImmediatePropagation(); // Esc closed the menu; it should not leave full screen as well
+            } else if (location.hash === '#customer') {
+                location.hash = '#close-customer';
+                e.stopImmediatePropagation();
+            }
+        });
+    }
 
     // ---- full-screen (focus) mode --------------------------------------------------------------------
     // Hides the app chrome so the inbox fills the window (html.is-focus), and also asks the browser for real
@@ -780,25 +886,57 @@
     var current = document.querySelector('#conversation-list a[aria-current="page"]');
     if (current && current.scrollIntoView) { current.scrollIntoView({ block: 'nearest' }); }
 
-    // Start the open thread at its latest message.
+    Array.prototype.forEach.call(document.querySelectorAll('.conv-time[datetime]'), function (t) {
+        if (t.getAttribute('datetime')) { t.textContent = formatListTime(t.getAttribute('datetime')); }
+    });
+    dressThread();
+
+    // Start the open thread at its latest message and keep it there while messages arrive, images load or the
+    // reply box grows, unless the admin scrolled up to read history: then "Latest" appears with a count.
     var threadWrap = document.querySelector('.pane-chat .thread-wrap');
-    if (threadWrap && body.getAttribute('data-live') === '1') {
+    var jump = document.querySelector('[data-jump-latest]');
+    var stick = body.getAttribute('data-live') === '1';
+    var missed = 0;
+
+    function toLatest() {
+        if (!threadWrap || body.getAttribute('data-live') !== '1') { return; }
+        stick = true;
+        missed = 0;
         threadWrap.scrollTop = threadWrap.scrollHeight;
-        // Phones: the page scrolls instead of the thread, so bring the latest message and the composer into view.
-        var composerBox = document.getElementById('composer');
-        if (threadWrap.scrollHeight <= threadWrap.clientHeight + 1 && composerBox && composerBox.scrollIntoView) {
-            composerBox.scrollIntoView({ block: 'end' });
-        }
-        // New messages keep the thread pinned to the bottom, unless the admin scrolled up to read history.
-        var stick = true;
+        showJump();
+    }
+
+    function showJump() {
+        if (!jump) { return; }
+        jump.hidden = stick || body.getAttribute('data-live') !== '1';
+        jump.classList.toggle('has-new', missed > 0);
+        jump.querySelector('[data-jump-label]').textContent = missed > 0 ? missed + ' new' : 'Latest';
+    }
+
+    if (threadWrap && body.getAttribute('data-live') === '1') {
+        toLatest();
         threadWrap.addEventListener('scroll', function () {
             stick = threadWrap.scrollHeight - threadWrap.scrollTop - threadWrap.clientHeight < 120;
-        });
+            if (stick) { missed = 0; }
+            showJump();
+        }, { passive: true });
+        if (jump) { jump.addEventListener('click', toLatest); }
         var threadList = document.getElementById('thread');
         if (threadList && window.MutationObserver) {
-            new MutationObserver(function () {
-                if (stick) { threadWrap.scrollTop = threadWrap.scrollHeight; }
+            new MutationObserver(function (records) {
+                if (stick) { toLatest(); return; }
+                records.forEach(function (r) {
+                    Array.prototype.forEach.call(r.addedNodes, function (n) {
+                        if (n.classList && n.classList.contains('msg-in')) { missed++; }
+                    });
+                });
+                showJump();
             }).observe(threadList, { childList: true });
+        }
+        if (threadList && window.ResizeObserver) {
+            var pin = new ResizeObserver(function () { if (stick) { threadWrap.scrollTop = threadWrap.scrollHeight; } });
+            pin.observe(threadList);
+            pin.observe(threadWrap);
         }
     }
 

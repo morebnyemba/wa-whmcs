@@ -460,7 +460,7 @@ class InboxTest extends TestCase
 
         foreach (['/inbox', '/conversations/'.$conv->id] as $url) {
             $html = $this->actingAs($admin)->get($url)->assertOk()->getContent();
-            $this->assertStringContainsString('name="viewport" content="width=device-width, initial-scale=1"', $html);
+            $this->assertStringContainsString('name="viewport" content="width=device-width, initial-scale=1', $html);
             $this->assertStringContainsString('assets/app.js', $html);
             $this->assertStringContainsString('assets/app.css', $html);
             $this->assertStringContainsString('data-poll-interval="10000"', $html);
@@ -484,6 +484,27 @@ class InboxTest extends TestCase
         $css = (string) file_get_contents(public_path('assets/app.css'));
         $this->assertMatchesRegularExpression('/@media \(max-width: 480px\)/', $css);
         $this->assertStringContainsString('min-width: 0', $css);
+    }
+
+    public function test_long_chats_scroll_in_their_own_area_with_day_headings_and_menus_closed(): void
+    {
+        $conv = $this->conversation($this->one);
+        $old = $this->inbound($conv, 'from yesterday');
+        $old->forceFill(['created_at' => now()->subDay()])->save();
+        $this->inbound($conv, 'first today');
+        $this->inbound($conv, 'second today');
+
+        $html = $this->actingAs($this->admin())->get('/conversations/'.$conv->id)->assertOk()->getContent();
+        $this->assertSame(2, substr_count($html, 'class="thread-day"'), 'one heading per day, not per message');
+        $this->assertStringContainsString('<span>Yesterday</span>', $html);
+        $this->assertStringContainsString('<span>Today</span>', $html);
+        $this->assertStringContainsString('data-jump-latest hidden', $html);
+        // The template list opens over the chat on demand, also when the window is closed.
+        $this->assertMatchesRegularExpression('/<details class="composer-pop templates" id="template-picker" data-composer-pop>/', $html);
+
+        // Without position: relative the hidden tick labels escape the scroller and the page grows with the chat.
+        $css = (string) file_get_contents(public_path('assets/app.css'));
+        $this->assertMatchesRegularExpression('/\.pane-chat \.thread-wrap \{ position: relative; height: 100%; overflow-y: auto;/', $css);
     }
 
     // ---- helpers ------------------------------------------------------------------------------------------
