@@ -41,6 +41,9 @@ Route::middleware('guest')->group(function () {
     Route::get('/login', [LoginController::class, 'show'])->name('login');
     Route::post('/login', [LoginController::class, 'login'])->name('login.attempt');
 });
+// The visitor's own network name for the sign-in notice. No session: it must not race the sign-in itself.
+Route::get('/login/network', [LoginController::class, 'network'])->withoutMiddleware('web')
+    ->middleware('throttle:20,1,login.network')->name('login.network');
 Route::post('/logout', [LoginController::class, 'logout'])->middleware('auth')->name('logout');
 Route::post('/ui/sidebar', SidebarController::class)->middleware(['auth', 'throttle:60,1,ui.sidebar'])->name('ui.sidebar');
 

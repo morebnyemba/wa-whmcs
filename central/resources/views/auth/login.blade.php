@@ -4,6 +4,18 @@
     <h1>Welcome back</h1>
     <p class="lead">Sign in to the WhatsApp inbox.</p>
 
+    <section class="auth-notice" aria-labelledby="auth-notice-title">
+        <x-icon name="shield" />
+        <div>
+            <h2 id="auth-notice-title">Authorized staff only</h2>
+            <p>We are tracking your connection. Every sign-in attempt is recorded with your IP address.</p>
+            <dl>
+                <div><dt>Your IP</dt><dd>{{ $ip ?? 'Unknown' }}</dd></div>
+                <div data-network-url="{{ route('login.network', absolute: false) }}" hidden><dt>Network</dt><dd aria-live="polite">Checking&hellip;</dd></div>
+            </dl>
+        </div>
+    </section>
+
     @if ($errors->any())
         <div class="alert" role="alert"><x-icon name="x-circle" /><div>{{ $errors->first() }}</div></div>
     @endif

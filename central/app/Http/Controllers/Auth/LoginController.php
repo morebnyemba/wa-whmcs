@@ -6,6 +6,8 @@ use App\Domain\Admin\Admin;
 use App\Domain\Audit\Audit;
 use App\Http\Controllers\Controller;
 use App\Logging\RedactSensitiveData;
+use App\Support\ConnectionInfo;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -27,9 +29,18 @@ class LoginController extends Controller
 
     public const LOCKOUT_SECONDS = 900;
 
-    public function show(): View
+    public function __construct(private readonly ConnectionInfo $connection) {}
+
+    public function show(Request $request): View
     {
-        return view('auth.login');
+        return view('auth.login', ['ip' => $request->ip()]);
+    }
+
+    /** The visitor's own network name; fetched after the page so a slow DNS answer never delays sign-in. */
+    public function network(Request $request): JsonResponse
+    {
+        return response()->json(['network' => $this->connection->network($request->ip())])
+            ->header('Cache-Control', 'no-store');
     }
 
     public function login(Request $request): RedirectResponse
@@ -42,15 +53,16 @@ class LoginController extends Controller
         $throttleKey = 'login:'.sha1($email.'|'.$request->ip());
         $lockKey = 'login-lock:'.sha1($email);
         $maskedEmail = RedactSensitiveData::maskString($email); // §14: no unmasked emails in audit/logs
+        $network = array_filter(['network' => $this->connection->knownNetwork($request->ip())]);
 
         if (RateLimiter::tooManyAttempts($lockKey, self::LOCKOUT_AFTER_FAILURES)) {
-            Audit::record('login_locked', meta: ['email' => $maskedEmail, 'reason' => 'lockout']);
+            Audit::record('login_locked', meta: ['email' => $maskedEmail, 'reason' => 'lockout'] + $network);
             $this->fail(__('Too many failed sign-ins. Try again in :minutes minutes.', [
                 'minutes' => (int) ceil(RateLimiter::availableIn($lockKey) / 60),
             ]), 429);
         }
         if (RateLimiter::tooManyAttempts($throttleKey, self::MAX_ATTEMPTS_PER_MINUTE)) {
-            Audit::record('login_locked', meta: ['email' => $maskedEmail, 'reason' => 'throttle']);
+            Audit::record('login_locked', meta: ['email' => $maskedEmail, 'reason' => 'throttle'] + $network);
             $this->fail(__('Too many sign-in attempts. Try again in :seconds seconds.', [
                 'seconds' => RateLimiter::availableIn($throttleKey),
             ]), 429);
@@ -74,7 +86,7 @@ class LoginController extends Controller
                 ! $passwordOk => 'bad_password',
                 default => 'disabled',
             };
-            Audit::record('login_failed', $admin, ['email' => $maskedEmail, 'reason' => $reason], admin: $admin);
+            Audit::record('login_failed', $admin, ['email' => $maskedEmail, 'reason' => $reason] + $network, admin: $admin);
             $this->fail(__('These credentials do not match an active account.'));
         }
 
@@ -88,7 +100,7 @@ class LoginController extends Controller
         RateLimiter::clear($throttleKey);
         RateLimiter::clear($lockKey);
 
-        Audit::record('login', $admin, admin: $admin);
+        Audit::record('login', $admin, $network, admin: $admin);
 
         return redirect()->intended('/');
     }

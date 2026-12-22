@@ -8,6 +8,17 @@
 .auth-card .lead { margin: var(--space-2) 0 var(--space-6); color: var(--color-text-2); }
 .auth-card form button[type="submit"] { width: 100%; min-height: 46px; margin-top: var(--space-6); font-size: var(--text-base); }
 .auth-card .alert { margin-top: var(--space-2); }
+/* Authorized-staff notice: the visitor's own IP address and network. */
+.auth-notice { display: flex; gap: var(--space-3); margin-bottom: var(--space-6); padding: var(--space-3) var(--space-4); border: 1px solid var(--slate-200); border-radius: 10px; background: var(--slate-50); font-size: var(--text-sm); color: var(--color-text-2); }
+.auth-notice > .icon { flex: none; margin-top: 2px; color: var(--blue-600); }
+.auth-notice > div { min-width: 0; }
+.auth-notice h2 { margin: 0; font-size: var(--text-sm); color: var(--color-text); }
+.auth-notice p { margin: 2px 0 var(--space-2); }
+.auth-notice dl { margin: 0; display: grid; gap: 2px; }
+.auth-notice dl > div { display: flex; gap: var(--space-2); }
+.auth-notice dl > div[hidden] { display: none; }
+.auth-notice dt { flex: 0 0 4.5rem; color: var(--color-text-2); font-weight: 400; }
+.auth-notice dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-weight: 600; color: var(--color-text); }
 .password-field { position: relative; }
 .password-field input { padding-right: 3rem; }
 .password-field .toggle { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 40px; min-height: 36px; padding: 0; border: 0; background: transparent; color: var(--slate-500); }

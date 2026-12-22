@@ -1,4 +1,4 @@
-// Sign-in screens: show/hide password. No inline script (CSP); the toggle stays hidden without JavaScript.
+// Sign-in screens: show/hide password, and the visitor's network name in the notice. No inline script (CSP); the toggle stays hidden without JavaScript.
 (function () {
     'use strict';
     document.addEventListener('DOMContentLoaded', function () {
@@ -23,5 +23,24 @@
                 input.focus();
             });
         });
+
+        var row = document.querySelector('[data-network-url]');
+        if (row && window.fetch) {
+            var value = row.querySelector('dd');
+            row.hidden = false;
+            fetch(row.getAttribute('data-network-url'), { headers: { Accept: 'application/json' }, credentials: 'omit' })
+                .then(function (res) {
+                    if (!res.ok) {
+                        throw new Error('network');
+                    }
+                    return res.json();
+                })
+                .then(function (data) {
+                    value.textContent = data.network || 'Not named by your provider';
+                })
+                .catch(function () {
+                    row.hidden = true;
+                });
+        }
     });
 })();

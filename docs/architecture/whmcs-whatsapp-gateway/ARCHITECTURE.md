@@ -1007,6 +1007,7 @@ Erasure request: a super-admin action deletes a WA contact's conversations, mess
 | GET | /webhooks/meta | `central/app/Http/Controllers/Webhook/MetaWebhookController.php` | webhook | Meta, proves itself with the verify token | Subscription handshake |
 | POST | /webhooks/meta | `central/app/Http/Controllers/Webhook/MetaWebhookController.php` | webhook | Meta, proves itself with X-Hub-Signature-256 | Messages, statuses, template updates |
 | GET | /login | `central/app/Http/Controllers/Auth/LoginController.php` | public | Anyone must be able to reach the login form | Login page |
+| GET | /login/network | `central/app/Http/Controllers/Auth/LoginController.php` | public | Shown on the login form; returns only the caller's own network name; throttled 20/min | Reverse DNS name of the caller's IP |
 | POST | /login | `central/app/Http/Controllers/Auth/LoginController.php` | public | Must be open to log in; throttled 5/min per IP+email, lockout after 10 failures, audited | Start session |
 | POST | /logout | `central/app/Http/Controllers/Auth/LoginController.php` | signed-in | Any logged-in admin | End session |
 | POST | /sso/whmcs | `central/app/Http/Controllers/Auth/SsoController.php` | public | Arrives from the WHMCS admin browser before any session exists; protected by a signed, 60 s, single-use token and a 10/min per IP throttle | SSO login |

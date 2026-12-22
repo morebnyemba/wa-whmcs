@@ -9,6 +9,7 @@ use App\Domain\Audit\Audit;
 use App\Domain\Audit\AuditLog;
 use App\Domain\Conversations\Conversation;
 use App\Http\Middleware\SecurityHeaders;
+use App\Support\ConnectionInfo;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -52,6 +53,64 @@ class AuthTest extends TestCase
         $this->assertStringNotContainsString('style="', $html);
         $this->assertStringContainsString('name="_token"', $html);
         $this->assertFileExists(public_path('assets/auth.css'));
+    }
+
+    public function test_login_page_says_staff_only_and_shows_the_visitors_own_ip(): void
+    {
+        $this->withServerVariables(['REMOTE_ADDR' => '197.221.10.20'])
+            ->get('/login', ['X-Forwarded-For' => '6.6.6.6'])->assertOk()
+            ->assertSee('Authorized staff only')->assertSee('We are tracking your connection')
+            ->assertSee('197.221.10.20')->assertDontSee('6.6.6.6')
+            ->assertSee('data-network-url="/login/network"', false);
+    }
+
+    public function test_network_name_is_looked_up_once_cleaned_and_audited_with_the_sign_in(): void
+    {
+        $lookup = $this->fakeReverseDns(['197.221.10.20' => 'Host-20.ISP.example.', '197.221.10.21' => '<b>x</b>.example']);
+        $admin = $this->makeAdmin();
+        $this->withServerVariables(['REMOTE_ADDR' => '197.221.10.20']);
+
+        $this->post('/login', ['email' => $admin->email, 'password' => 'wrong-password']);
+        $this->assertSame([], $lookup->asked, 'signing in never waits on DNS');
+
+        $response = $this->get('/login/network')->assertOk()->assertExactJson(['network' => 'host-20.isp.example']);
+        $this->assertSame([], $response->headers->getCookies());
+        $this->get('/login/network')->assertOk();
+        $this->assertSame(['197.221.10.20'], $lookup->asked);
+
+        $this->post('/login', ['email' => $admin->email, 'password' => self::PASSWORD])->assertRedirect('/');
+        $log = AuditLog::query()->where('action', 'login')->sole();
+        $this->assertSame('host-20.isp.example', $log->meta['network']);
+        $this->assertSame('197.221.10.20', $log->ip);
+
+        // Unsafe names, unnamed addresses and private addresses give no name.
+        foreach (['197.221.10.21', '197.221.10.22', '192.168.1.5'] as $ip) {
+            $this->withServerVariables(['REMOTE_ADDR' => $ip])->get('/login/network')->assertExactJson(['network' => null]);
+        }
+        $this->assertNotContains('192.168.1.5', $lookup->asked);
+    }
+
+    /** @param array<string, string> $names */
+    private function fakeReverseDns(array $names): ConnectionInfo
+    {
+        $fake = new class($names) extends ConnectionInfo
+        {
+            /** @var list<string> */
+            public array $asked = [];
+
+            /** @param array<string, string> $names */
+            public function __construct(private array $names) {}
+
+            protected function reverseName(string $ip): ?string
+            {
+                $this->asked[] = $ip;
+
+                return $this->names[$ip] ?? $ip;
+            }
+        };
+        $this->app->instance(ConnectionInfo::class, $fake);
+
+        return $fake;
     }
 
     public function test_passwords_are_hashed_with_argon2id(): void
