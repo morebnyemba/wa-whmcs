@@ -348,6 +348,7 @@ repo/
 | whmcsdb | WHMCS databases (one per installation) | database | Holds the addon's `mod_wagw_outbox` and `mod_wagw_log` | WHMCS Capsule | each WHMCS host |
 | mediastore | Local file storage | storage | Inbound media, nightly dumps | Laravel Storage (local disk) | `~/wagw/shared/storage` |
 | offsite | Off-site backup target `[OPEN]` | storage | Copy of the nightly encrypted dump | SFTP or S3-compatible client | to be chosen |
+| cymru | Team Cymru IP-to-ASN mapping | DNS lookup service | Name the internet provider on the sign-in notice and in sign-in audit entries (ADR-016) | PHP `dns_get_record` | origin.asn.cymru.com, origin6.asn.cymru.com, asn.cymru.com |
 | mail | Host mail (sendmail/SMTP of the cPanel account) | email service | Ops alerts only | Laravel Mail | cPanel host |
 
 ### 5.7 File plan
@@ -1007,7 +1008,7 @@ Erasure request: a super-admin action deletes a WA contact's conversations, mess
 | GET | /webhooks/meta | `central/app/Http/Controllers/Webhook/MetaWebhookController.php` | webhook | Meta, proves itself with the verify token | Subscription handshake |
 | POST | /webhooks/meta | `central/app/Http/Controllers/Webhook/MetaWebhookController.php` | webhook | Meta, proves itself with X-Hub-Signature-256 | Messages, statuses, template updates |
 | GET | /login | `central/app/Http/Controllers/Auth/LoginController.php` | public | Anyone must be able to reach the login form | Login page |
-| GET | /login/network | `central/app/Http/Controllers/Auth/LoginController.php` | public | Shown on the login form; returns only the caller's own network name; throttled 20/min | Reverse DNS name of the caller's IP |
+| GET | /login/network | `central/app/Http/Controllers/Auth/LoginController.php` | public | Shown on the login form; returns only the caller's own network name; throttled 20/min | Provider name of the caller's IP (ADR-016) |
 | POST | /login | `central/app/Http/Controllers/Auth/LoginController.php` | public | Must be open to log in; throttled 5/min per IP+email, lockout after 10 failures, audited | Start session |
 | POST | /logout | `central/app/Http/Controllers/Auth/LoginController.php` | signed-in | Any logged-in admin | End session |
 | POST | /sso/whmcs | `central/app/Http/Controllers/Auth/SsoController.php` | public | Arrives from the WHMCS admin browser before any session exists; protected by a signed, 60 s, single-use token and a 10/min per IP throttle | SSO login |
@@ -1623,6 +1624,13 @@ A super admin can delete an installation (Settings > Installations, typing its n
   - **PDF**: the addon's cron dispatcher (never a hook) generates the PDF with WHMCS's `pdfInvoice()` `[VERIFY]` and posts it to `POST /api/v1/documents` (HMAC-signed, base64, at most 3 MB of PDF) before posting the batch that holds the event, once per event. Central checks it is a PDF and stores it under the media root (`invoice_documents`, deduped by sha256). The planner marks the message with the invoice to attach, plus the rendered text fallback. `OutboundSender` uploads the PDF to Meta (media id cached 25 of its 30 days) and adds the header `{"type":"header","parameters":[{"type":"document","document":{"id","filename"}}]}` `[VERIFY]`. While the PDF is missing it waits (deferred, attempt not counted) up to `WAGW_DOCUMENT_WAIT_MINUTES` (10), then sends the text template instead, or fails if none is approved.
   - **Templates**: five `*_pdf` library templates (invoice created, reminder, overdue, paid, payment failed), each naming its text template as `fallback`. Submitting them needs a Resumable Upload handle for a sample PDF (`resources/templates/sample-invoice.pdf`, made-up data), so Settings > WhatsApp gains an optional Meta app ID. `RuleAutoLinker` moves a rule from the text template to the approved PDF version only while its map is still the library's; enabled state is kept. If Meta later pauses, rejects or disables the PDF template, its rules move back to the text template and stay on (audited `rule_fell_back`) instead of being switched off; they move to the PDF version again once it is re-approved. Without an approved text version the rule is switched off as before.
 - **Consequences**: A new data category leaves WHMCS: the invoice PDF holds the client's billing details. This goes beyond the §8.2 field allowlist, so it is opt-out per WHMCS site (addon setting "Do not send invoice PDFs"). Central keeps PDFs `WAGW_DOCUMENT_KEEP_DAYS` (35), outside the docroot, never logs their content, and deletes them with their installation. Generating PDFs costs the WHMCS cron a few hundred ms each, bounded by the run budget.
+
+### ADR-016: Name the visitor's internet provider on the sign-in page
+- **Status**: Accepted 2026-12-22, decided by the owner ("Add the lookup").
+- **Context**: The sign-in notice shows the visitor's IP address and network. Reverse DNS alone names few mobile networks.
+- **Options considered**: reverse DNS only; a local IP-to-ASN database file (large, needs regular updates); Team Cymru's free IP-to-ASN service over DNS (chosen).
+- **Decision**: `App\Support\ConnectionInfo` asks Team Cymru by DNS TXT, through the server's resolver, for the network announcing the address and then for that network's name. Only the address block is sent (/24 for IPv4, /48 for IPv6). Answers are cached for a day; without one, the reverse DNS name is used and kept for an hour. The lookup runs only in `GET /login/network`, never while the login page or a sign-in is handled.
+- **Consequences**: A third party (and the DNS resolvers between) can see that somebody in an address block opened the page. No email, full address or account data is sent. The name is information only and never decides access. If the service stops, the page falls back to reverse DNS.
 
 ## 12. Risks and Trade-offs
 

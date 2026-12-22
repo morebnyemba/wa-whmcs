@@ -90,16 +90,49 @@ class AuthTest extends TestCase
         $this->assertNotContains('192.168.1.5', $lookup->asked);
     }
 
-    /** @param array<string, string> $names */
-    private function fakeReverseDns(array $names): ConnectionInfo
+    public function test_network_prefers_the_provider_name_and_sends_only_the_address_block(): void
     {
-        $fake = new class($names) extends ConnectionInfo
+        $lookup = $this->fakeReverseDns(['41.220.16.77' => 'host.isp.example'], [
+            '0.16.220.41.origin.asn.cymru.com' => ['64500 | 41.220.0.0/16 | ZW | afrinic | 2010-01-01', '37204 64501 | 41.220.16.0/20 | ZW | afrinic | 2010-04-16'],
+            'AS37204.asn.cymru.com' => ["37204 | ZW | afrinic | 2010-04-16 | TELONE - Telone\x07 PVT, Ltd, ZW"],
+            '8.b.d.0.0.b.8.4.1.0.0.2.origin6.asn.cymru.com' => [],
+            '0.0.0.0.0.6.8.4.1.0.0.2.origin6.asn.cymru.com' => ['15169 | 2001:4860::/32 | US | arin | 2005-03-14'],
+            'AS15169.asn.cymru.com' => ['15169 | US | arin | 2000-03-30 | GOOGLE, US'],
+        ]);
+
+        $this->assertSame('Telone PVT, Ltd', $lookup->network('41.220.16.77'));
+        $this->assertSame('Telone PVT, Ltd', $lookup->knownNetwork('41.220.16.77'));
+        $this->assertSame('GOOGLE', $lookup->network('2001:4860::8888'));
+        $this->assertSame([], $lookup->asked, 'reverse DNS is only the fallback');
+        $this->assertStringNotContainsString('77', implode(' ', $lookup->queried), 'the full address is never sent');
+    }
+
+    /**
+     * @param  array<string, string>  $names
+     * @param  array<string, list<string>>  $txt
+     */
+    private function fakeReverseDns(array $names, array $txt = []): ConnectionInfo
+    {
+        $fake = new class($names, $txt) extends ConnectionInfo
         {
             /** @var list<string> */
             public array $asked = [];
 
-            /** @param array<string, string> $names */
-            public function __construct(private array $names) {}
+            /** @var list<string> */
+            public array $queried = [];
+
+            /**
+             * @param  array<string, string>  $names
+             * @param  array<string, list<string>>  $txt
+             */
+            public function __construct(private array $names, private array $txt) {}
+
+            protected function txt(string $name): array
+            {
+                $this->queried[] = $name;
+
+                return $this->txt[$name] ?? [];
+            }
 
             protected function reverseName(string $ip): ?string
             {
